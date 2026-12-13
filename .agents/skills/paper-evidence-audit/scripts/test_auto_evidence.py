@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from auto_evidence import scan
+from relations import frames
 from evidence_sources import digest
 
 
@@ -145,7 +146,162 @@ Pine & 73.5 & 4.5 \\
     def test_respectively(self):
         self.put("main.md", "Pine 和 Oak 分别有 14 和 16 个通过。")
         self.put("results.json", {"Pine": {"passed": 14, "other": 16}, "Oak": {"passed": 16}})
+        first, second = self.doc()["links"]
+        self.assertEqual((first["subject"], second["subject"]), ("Pine", "Oak"))
+        self.assertEqual(second["status"], "candidate")
+        self.assertEqual(second["links"][0]["pointer"], "/Oak/passed")
+        self.put("main.md", "Pine、Oak 和 Birch 分别有 14 和 16 个通过。")
         self.assertEqual(self.doc()["links"][-1]["status"], "ambiguous")
+
+    def test_scope_and_fraction(self):
+        self.put(
+            "main.md",
+            "| Model | Micro F1 | Macro F1 |\n|--|--|--|\n| Pine | 80% | 80% |\n\nAccuracy was 50% (n=120).",
+        )
+        self.put(
+            "metrics.json",
+            dict(
+                micro_f1=0.8, macro_f1=0.8, a=dict(n=120, accuracy=0.5), b=dict(n=40, accuracy=0.5)
+            ),
+        )
+        rows = self.doc()["links"]
+        self.assertEqual(
+            [r["links"][0]["pointer"] for r in rows[:3]], ["/micro_f1", "/macro_f1", "/a/accuracy"]
+        )
+        self.assertEqual(rows[2]["excluded"]["denominator"], 1)
+
+    def test_rational_cell(self):
+        self.put("paper.md", "|Method|Recall|\n|---|---|\n|Oak|1/40 (2.5%)|")
+        self.put(
+            "metrics.json",
+            {
+                "a": {"recall": {"denominator": 40, "successes": 1, "estimate": 0.025}},
+                "b": {"recall": {"denominator": 80, "successes": 1, "estimate": 0.0125}},
+            },
+        )
+        rows = self.doc()["links"]
+        self.assertEqual(
+            [x["links"][0]["pointer"] for x in rows],
+            ["/a/recall/successes", "/a/recall/denominator", "/a/recall/estimate"],
+        )
+
+    def test_different_versions_and_true_copies(self):
+        self.put("paper.md", "Accuracy was 80%.")
+        obj = dict(run_id="seed-8", version="v2", accuracy=0.8)
+        self.put("runs/r2/metrics.json", obj)
+        self.put("runs/r2/metrics-copy.json", obj)
+        row = self.doc()["links"][0]
+        self.assertEqual((row["status"], row["duplicates"]), ("candidate", 1))
+        self.assertEqual(len(row["links"][0]["equivalent"]), 1)
+        self.put("runs/r3/metrics.json", dict(obj, version="v3"))
+        self.assertEqual(self.doc()["links"][0]["status"], "ambiguous")
+        self.put("paper.md", "Accuracy was 80% in version v3.")
+        self.assertEqual(self.doc()["links"][0]["links"][0]["source"], "p1:runs/r3/metrics.json")
+        self.put("paper.md", "Accuracy was 80% in version v4.")
+        self.assertEqual(self.doc()["links"][0]["status"], "unresolved")
+
+    def test_unidentified_equal_files_and_identified_rows(self):
+        self.put("main.md", "Rate 41%.")
+        self.put("results/a.json", {"rate": 0.41})
+        self.put("results/b.json", {"rate": 0.41})
+        self.assertEqual(self.doc()["links"][0]["status"], "ambiguous")
+        self.put("main.md", "Rate 42%.")
+        a = dict(measurement_id="m1", rate=0.42)
+        self.put("metrics.json", [a, a])
+        row = self.doc()["links"][0]
+        self.assertEqual((row["duplicates"], row["groups"]), (1, 1))
+        self.put("metrics.json", [a, dict(a, measurement_id="m2")])
+        self.assertEqual(self.doc()["links"][0]["status"], "ambiguous")
+
+    def test_related_thresholds_not_collapsed(self):
+        self.put("paper.md", "Common subset accuracy 40%.")
+        self.put(
+            "results.json",
+            {"rows": [dict(model="Pine", threshold=v, common=0.4) for v in (0.2, 0.4, 0.6)]},
+        )
+        row = self.doc()["links"][0]
+        self.assertEqual((row["status"], row["groups"]), ("ambiguous", 3))
+        self.assertEqual(len(row["threshold_families"][0]["locations"]), 3)
+
+    def test_corrected_paper(self):
+        self.put(
+            "paper.md",
+            "正式使用修正后的 [本次结果](runs/a/metrics.json)。保留 [旧运行](runs/b/metrics.json)。\n\nAccuracy was 65%.",
+        )
+        for run in ("a", "b"):
+            self.put(f"runs/{run}/metrics.json", dict(accuracy=0.65))
+        item = self.doc()["links"][0]["links"][0]
+        self.assertEqual(item["source"], "p1:runs/a/metrics.json")
+        self.assertTrue(item["explicit_selection"])
+
+    def test_simple_inclusion_and_ledger(self):
+        self.put("manuscript/main.tex", "System & Recall & Precision \\\\\n\\readrows scores.tex\n")
+        self.put("manuscript/scores.tex", "One & 0.23 & 0.23 \\\\")
+        self.put(
+            "review/v1/evidence-ledger.md",
+            "[draft](../../manuscript/main.tex)\n[record](results/summary.json)\n[external](../../../other/results/summary.json)",
+        )
+        self.put("review/v1/results/summary.json", dict(recall=0.23, precision=0.23))
+        self.put("../other/results/summary.json", dict(recall=0.23))
+        report = scan(self.root, ["manuscript/main.tex"])
+        self.assertEqual(len(report["sources"]), 1)
+        doc = report["manuscripts"]["manuscript/scores.tex"]
+        self.assertEqual(
+            [r["links"][0]["pointer"] for r in doc["links"]], ["/recall", "/precision"]
+        )
+
+    def test_ordered_frames(self):
+        entities = {"Pine": ["Pine"], "Oak": ["Oak"]}
+        text = "Pine and Oak were compared. They passed 14 and 16 tests, respectively."
+        numbers = list(frames(text, entities))[-1][1]["numbers"]
+        self.assertEqual([x[1] for x in numbers], ["Pine", "Oak"])
+        numbers = list(frames(text.replace(". ", ".\n\n"), entities))[-1][1]["numbers"]
+        self.assertEqual([x[1] for x in numbers], [None, None])
+
+    def test_dotted_version(self):
+        self.put("paper.md", "Accuracy was 80% in version v3.2.")
+        for v in ("v3", "v3.2"):
+            self.put(f"runs/{v}/metrics.json", dict(accuracy=0.8, version=v))
+        row = self.doc()["links"][0]
+        self.assertEqual(row["links"][0]["source"], "p1:runs/v3.2/metrics.json")
+        self.assertEqual(row["excluded"]["version"], 1)
+
+    def test_bound_previous(self):
+        self.put(
+            "paper.md", "We compared Pine and Oak. The latter scored 82%.\n\nThe former scored 82%."
+        )
+        self.put("metrics.json", dict(Pine=0.82, Oak=0.82))
+        first, second = self.doc()["links"]
+        self.assertEqual(first["links"][0]["pointer"], "/Oak")
+        self.assertEqual(second["status"], "ambiguous")
+
+    def test_cache_revalidation(self):
+        self.put("main.md", "Recall 32%.")
+        one = self.put("results/one.json", dict(recall=0.32))
+        other = self.put("results/two.json", dict(recall=0.22))
+        cache = self.parent / "local"
+
+        def use():
+            return scan(self.root, cache_dir=cache)
+
+        self.assertEqual(use()["cache"]["parsed"], 2)
+        hot = use()
+        self.assertEqual(hot.pop("cache")["reused"], 2)
+        self.assertEqual(hot, scan(self.root))
+        stamp = one.stat()
+        one.write_text(json.dumps(dict(recall=0.42)))
+        import os
+
+        os.utime(one, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        changed = use()
+        self.assertEqual(changed["cache"]["reused"], 1)
+        self.assertEqual(changed["manuscripts"]["main.md"]["links"][0]["status"], "unresolved")
+        next(cache.glob("*.fields")).write_bytes(b"broken")
+        self.assertEqual(use()["cache"]["invalid"], 1)
+        other.unlink()
+        self.assertEqual(len(use()["sources"]), 1)
+        with self.assertRaises(ValueError):
+            scan(self.root, cache_dir=self.root / ".index")
 
     def invoke(self, program, expected=0):
         exe = Path(__file__).with_name("track_run.py")

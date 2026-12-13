@@ -68,7 +68,7 @@ cd paper-review-writing-skill
 
 ## 从实验到论文
 
-[自动记录和跨项目查找](.agents/skills/paper-evidence-audit/references/auto-evidence.md)支持本地命令完成回执、Atlas 结果、旧项目的 JSON 和表格文件。论文核查先尝试只读定位，返回原句或表格位置、版本摘要和字段候选。审阅后再决定主张是否成立。
+[自动记录和跨项目查找](.agents/skills/paper-evidence-audit/references/auto-evidence.md)支持本地命令完成回执、Atlas 结果、旧项目的 JSON 和表格文件。论文核查先尝试只读定位，返回原句或表格位置、版本摘要和字段候选。工具结合分母、统计口径、相邻句和运行版本区分同值结果，归组副本并保留原始定位。大型项目可选用本地字段缓存。审阅后再决定主张是否成立。
 
 ## 引文核验：写作准入 + 投稿前复核（2026-11-26）
 

@@ -120,6 +120,14 @@ def frames(text, entities):
                         prior = previous[-1:]
                 elif len(previous) == 1 and re.search(r"\b(?:matched|beat|outperformed|trailed) it\b", s, re.I):
                     prior = previous[:1]
+            ordered = []
+            if re.search(r"分别|依次|\brespectively\b", s, re.I):
+                candidates = named or previous
+                if len(candidates) == 2 and len(set(candidates)) == 2:
+                    values = [m for m in NUMBER_RE.finditer(s)
+                              if not any(a <= m.start() < b for a,b,_ in hits)]
+                    if len(values) == 2 and (not hits or hits[-1][1] <= values[0].start()):
+                        ordered = candidates
             previous = list(dict.fromkeys(named)) if "|" not in line else []
             cues = [key for _, key in sorted((m.start(), key) for key, pat in PATTERNS
                                               for m in pat.finditer(s))]
@@ -143,6 +151,8 @@ def frames(text, entities):
                                 r"samples?|sessions?|questions?|windows?|requests?|records?|failures?|"
                                 r"false alarms?|misses|cases?|trials?|tokens?|pages?|rounds?|hits?)\b",
                                 s[m.end():], re.I)
+                if ordered:
+                    owner = ordered[len(counts)]
                 owner = following_owner(s, m.end(), hits) or owner
                 counts.append((m.group().replace(",", ""), owner or (prior or [None])[0],
                                unit.group(1).casefold() if unit else None))

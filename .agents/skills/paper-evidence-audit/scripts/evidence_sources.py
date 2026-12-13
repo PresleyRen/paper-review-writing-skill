@@ -152,6 +152,80 @@ def pointers(root, indexes, issues):
     return refs
 
 
+def ledger_links(root, papers, issues):
+    """Follow local result links only from ledgers explicitly naming an input draft."""
+    if not papers:
+        return {}
+    candidates = [local(root, p) for p in papers if p.endswith(".md")]
+    for name in ("research", "review", "reviews", "manuscript"):
+        folder = root / name
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        try:
+            children = sorted(folder.iterdir())[:200]
+        except OSError as exc:
+            issues.append(f"{name}: cannot list ledgers ({exc})")
+            continue
+        dirs = [folder] + [
+            d for d in children if not d.name.startswith(".") and not d.is_symlink() and d.is_dir()
+        ]
+        for sub in dirs:
+            candidates.extend(
+                f
+                for f in sorted(sub.glob("*.md"))[:100]
+                if re.search(
+                    r"证据账|证据清单|evidence[-_]?(?:ledger|index|map)|claims?[-_]?(?:ledger|map)",
+                    f.name,
+                    re.I,
+                )
+            )
+    result = {}
+    for item in candidates[:32]:
+        try:
+            raw = read(item, 512 * 1024)
+            targets = set()
+            for href in re.findall(r"\]\(([^)\n]{1,400})\)", raw.decode("utf-8-sig"))[:600]:
+                rel = Path(os.path.normpath(item.parent.relative_to(root) / href.split("#")[0]))
+                if rel.is_absolute() or any(k.startswith(".") for k in rel.parts):
+                    continue
+                if any(k.lower() in SKIP - {"review", "reviews"} for k in rel.parts):
+                    continue
+                if rel.suffix.lower() not in {".md", ".tex", ".csv", ".json", ".tsv"}:
+                    continue
+                if local(root, rel).is_file():
+                    targets.add(rel.as_posix())
+            own = item.relative_to(root).as_posix()
+            drafts = sorted((targets | {own}).intersection(papers))
+            if not drafts:
+                continue
+            for target in sorted(targets):
+                file = Path(target)
+                if (
+                    file.suffix.lower() not in {".csv", ".tsv", ".json"}
+                    or EXCLUDE.search(file.name)
+                    or "research-atlas" in file.parts
+                    or INDEX.search(file.name)
+                ):
+                    continue
+                if not (
+                    RESULT_FILE.search(file.name)
+                    or re.search(r"(?:^|[-_])audit[-_.]", file.name)
+                    or any(RESULT_DIR.match(part) for part in file.parts[:-1])
+                ):
+                    continue
+                result.setdefault(target, []).append(
+                    dict(
+                        ledger=item.relative_to(root).as_posix(),
+                        sha256=digest(raw),
+                        papers=drafts,
+                        direct=own in papers,
+                    )
+                )
+        except (OSError, ValueError) as exc:
+            issues.append(f"{item.name}: ledger skipped ({exc})")
+    return result
+
+
 def inventory(root):
     cfg, issues = layout(root)
     preferred = [Path(p).parts for p in cfg.get("evidence_roots", [])]
@@ -360,8 +434,128 @@ def eligible(row, allow_synthetic):
     return flag in ("false", "0") or (allow_synthetic and flag in ("true", "1"))
 
 
-def discover(root, allow_synthetic=False):
-    papers, files, issues, refs = inventory(root)
+def duplicate_rows(data, meta):
+    # Equal *measurements* do not establish duplicate observations. Require an
+    # explicit observation identity and identical complete records in one array.
+    repeated = {}
+    threshold_rows = {}
+
+    def walk(obj, path):
+        if isinstance(obj, list):
+            first = {}
+            for i, row in enumerate(obj):
+                if not isinstance(row, dict):
+                    continue
+                prefix = f"{path}/{i}"
+                # Same configuration and observations at different thresholds
+                # describe related checks. Never infer independent replications.
+                if (
+                    "threshold" in row
+                    and any(row.get(k) for k in ("config", "model", "method"))
+                    and isinstance(row["threshold"], (str, int, Decimal))
+                ):
+                    vector = sorted(
+                        (k, v) for k, v in row.items() if k not in ("threshold", "checks")
+                    )
+                    group = digest(repr((path, vector)).encode())
+                    threshold_rows[prefix] = [group, str(row["threshold"])]
+                if any(
+                    row.get(k) for k in ("measurement_id", "observation_id", "record_id", "run_id")
+                ):
+                    key = digest(repr(sorted(row.items())).encode())
+                    if key in first:
+                        repeated[first[key]] = repeated[prefix] = first[key]
+                    else:
+                        first[key] = prefix
+                walk(row, prefix)
+        elif isinstance(obj, dict):
+            for k, v in obj.items():
+                if isinstance(v, (dict, list)):
+                    walk(v, path + "/" + k.replace("~", "~0").replace("/", "~1"))
+
+    walk(data, "")
+    if repeated:
+        meta["repeat_rows"] = repeated
+    if threshold_rows:
+        meta["threshold_rows"] = threshold_rows
+
+
+def parsed(raw, rel, allow_synthetic):
+    meta = {}
+    if rel.lower().endswith(".json"):
+        data = decode(raw)
+        if isinstance(data, dict):
+            for k in (
+                "experiment_id",
+                "run_id",
+                "version",
+                "experiment_version",
+                "revision",
+                "commit",
+                "git_commit",
+                "dataset_version",
+            ):
+                v = data.get(k)
+                if type(v) in (str, int) and re.fullmatch(r"[A-Za-z0-9._-]{1,128}", str(v)):
+                    meta[k] = str(v)
+            mapping = data.get("primary_activation_mapping")
+            if (
+                isinstance(mapping, dict)
+                and len(mapping) <= 100
+                and all(isinstance(v, str) and len(v) <= 80 for v in mapping.values())
+            ):
+                meta["primary_activation_mapping"] = mapping
+            if "synthetic" in data and type(data["synthetic"]) is not bool:
+                raise ValueError("invalid synthetic flag")
+            if data.get("synthetic") is True and not allow_synthetic:
+                raise ValueError("synthetic")
+            if "synthetic" in data:
+                meta["synthetic"] = data["synthetic"]
+            if not eligible(data, allow_synthetic):
+                raise ValueError("unsuccessful or incomplete result")
+        elif isinstance(data, list):
+            # Keep original array offsets, even for excluded records.
+            data = [r if eligible(r, allow_synthetic) else None for r in data]
+        if Path(rel).name == "receipt.json":
+            if not isinstance(data, dict):
+                raise ValueError("expected run receipt")
+            data = {
+                k: v for k, v in data.items() if RUNTIME.search(k) and isinstance(v, (int, Decimal))
+            }
+        duplicate_rows(data, meta)
+        entries = leaves(data)
+    else:
+        entries = fields(
+            raw.decode("utf-8-sig"),
+            rel,
+            [],
+            row_filter=lambda r: eligible(r, allow_synthetic),
+        )
+    return meta, entries
+
+
+def index_rows(entries):
+    rows = []
+    for ptr, labels, value in entries:
+        if re.search(r"(?:^|[/_])(?:ids?|hashes|sha256|audit|timestamps?)(?:/|$)", ptr, re.I):
+            continue
+        if len(rows) >= 40000:
+            return rows, True
+        if abs(value.adjusted()) < 100:
+            rows.append((ptr, labels, value))
+    return rows, False
+
+
+def discover(root, allow_synthetic=False, *, papers=(), cache=None):
+    notes = []
+    manuscripts, files, issues, refs = inventory(root)
+    linked = ledger_links(root, papers or (manuscripts if len(manuscripts) == 1 else ()), notes)
+    if linked:
+        files = list(dict.fromkeys([*linked, *files]))
+        if len(files) > 1000:
+            issues.append("file limit reached after linked results")
+            files = files[:1000]
+    issues.extend(notes)
     history = tracking(root)
     files.sort(key=lambda k: k not in history)
     sources, records = {}, []
@@ -371,17 +565,24 @@ def discover(root, allow_synthetic=False):
         try:
             if rel.startswith("research-atlas/experiments/"):
                 raw, meta, entries = atlas_source(root, rel, allow_synthetic)
+                checksum = digest(raw)
+                size += len(raw)
+                if size > MAX_TOTAL:
+                    issues.append("total size limit reached")
+                    break
+                rows, partial = index_rows(entries)
             else:
                 path = local(root, rel)
-                if path.stat().st_size + size > MAX_TOTAL and path.stat().st_size <= 32 * 1024**2:
+                if path.stat().st_size + size > MAX_TOTAL:
                     issues.append(f"{rel}: total size limit reached")
                     continue
                 raw = read_result(path)
+                checksum = digest(raw)
                 size += len(raw)
                 meta = {"origin": "existing", "execution": "unknown"}
                 if rel in history:
                     sha, code, run = history[rel]
-                    if code != 0 or digest(raw) != sha:
+                    if code != 0 or checksum != sha:
                         raise ValueError("unsuccessful or changed tracked output")
                     meta = {
                         "origin": "tracked",
@@ -389,61 +590,43 @@ def discover(root, allow_synthetic=False):
                         "execution": "exit_zero",
                     }
                 if rel in refs:
-                    valid = [v for v in refs[rel] if v["sha256"] == digest(raw)]
+                    valid = [v for v in refs[rel] if v["sha256"] == checksum]
                     if not valid:
                         raise ValueError("source index checksum mismatch")
                     meta["references"] = valid
-                if rel.lower().endswith(".json"):
-                    data = decode(raw)
-                    if isinstance(data, dict):
-                        if "synthetic" in data and type(data["synthetic"]) is not bool:
-                            raise ValueError("invalid synthetic flag")
-                        if data.get("synthetic") is True and not allow_synthetic:
-                            raise ValueError("synthetic")
-                        if "synthetic" in data:
-                            meta["synthetic"] = data["synthetic"]
-                        if not eligible(data, allow_synthetic):
-                            raise ValueError("unsuccessful or incomplete result")
-                    elif isinstance(data, list):
-                        # Keep original array offsets, even for excluded records.
-                        data = [r if eligible(r, allow_synthetic) else None for r in data]
-                    if Path(rel).name == "receipt.json":
-                        if not isinstance(data, dict):
-                            raise ValueError("expected run receipt")
-                        data = {
-                            k: v
-                            for k, v in data.items()
-                            if RUNTIME.search(k) and isinstance(v, (int, Decimal))
-                        }
-                    entries = leaves(data)
+                slot = cache.slot(root, rel, allow_synthetic) if cache else None
+                try:
+                    saved = cache.load(slot, checksum) if cache else None
+                except (OSError, ValueError) as error:
+                    issues.append(f"{rel}: cache bypassed ({error})")
+                    saved = slot = None
+                if saved is None:
+                    declared, entries = parsed(raw, rel, allow_synthetic)
+                    rows, partial = index_rows(entries)
+                    if slot:
+                        try:
+                            cache.save(slot, checksum, declared, rows, partial)
+                        except OSError as error:
+                            issues.append(f"{rel}: cache write skipped ({error})")
                 else:
-                    entries = fields(
-                        raw.decode("utf-8-sig"),
-                        rel,
-                        [],
-                        row_filter=lambda r: eligible(r, allow_synthetic),
-                    )
-            if rel.startswith("research-atlas/experiments/"):
-                size += len(raw)
-            if size > MAX_TOTAL:
-                issues.append("total size limit reached")
-                break
-            for ptr, labels, value in entries:
-                if re.search(
-                    r"(?:^|[/_])(?:ids?|hashes|sha256|audit|timestamps?)(?:/|$)", ptr, re.I
-                ):
-                    continue
-                if len(records) - start >= 40000:
-                    issues.append(f"{rel}: per-file field limit reached")
-                    break
-                if len(records) >= MAX_FIELDS:
-                    issues.append("field limit reached")
-                    break
-                if abs(value.adjusted()) < 100:
-                    records.append((rel, ptr, labels, value))
+                    declared, rows, partial = saved
+                for k in ("repeat_rows", "threshold_rows"):
+                    if k in declared:
+                        meta[k] = declared.pop(k)
+                if declared:
+                    meta["declared"] = declared
+                    if "synthetic" in declared:
+                        meta["synthetic"] = declared["synthetic"]
+                if rel in linked:
+                    meta["ledgers"] = linked[rel]
+            if partial:
+                issues.append(f"{rel}: per-file field limit reached")
+            remaining = MAX_FIELDS - len(records)
+            records.extend((rel, *r) for r in rows[:remaining])
             if len(records) != start:
-                sources[rel] = dict(meta, sha256=digest(raw), fields=len(records) - start)
+                sources[rel] = dict(meta, sha256=checksum, fields=len(records) - start)
             if len(records) >= MAX_FIELDS:
+                issues.append("field limit reached")
                 break
         except (
             OSError,
@@ -457,4 +640,4 @@ def discover(root, allow_synthetic=False):
         ) as exc:
             del records[start:]
             issues.append(f"{rel}: {exc}")
-    return papers, sources, records, issues
+    return manuscripts, sources, records, issues

@@ -11,7 +11,7 @@ python3 scripts/auto_evidence.py --root /papers/current --workspace /authorized/
 ~~~
 
 - 默认只查指定项目。复用 research/PROJECT.json 中的稿件和结果路径、已有 claims.tsv、同名 fact_sheet 或 evidence_index。清单中 source_reports 或 evidence_files 的条目须带项目相对 path 和 sha256。只对已发现的文件核哈希，不跟随清单扩大范围。
-- 仅有一份候选稿时自动选取。多份或没有候选时返回 select_manuscript，退出 1。从本次任务确定正确版本，用可重复的 --paper 指定相对路径。支持 UTF-8 Markdown、TeX 或显式指定的 txt。复杂合并表头、宏展开、外部子文件、PDF 和 Word 需另核原件。
+- 仅有一份候选稿时自动选取。多份或没有候选时返回 select_manuscript，退出 1。从本次任务确定正确版本，用可重复的 --paper 指定相对路径。支持 UTF-8 Markdown、TeX 或显式指定的 txt。复杂合并表头、宏展开、嵌套或跨目录子文件、PDF 和 Word 需另核原件。
 - 已知其他实验项目时重复使用 --also-root。只有整组项目已获准读取时才用 --workspace。它选取指定父目录下带 runs、experiments、research-atlas 等标记的直接子目录。最多六个互不嵌套的项目。p1 是稿件项目，其余顺序见 roots。保留项目身份，不合并同名文件或运行。
 - 索引 JSON、CSV、TSV。优先读取有哈希的来源、运行记录、标准指标文件。排除隐藏目录、软链接、归档、典型送审和复核副本。每项目最多 6 万目录项、12 层、50 份清单、1000 个文件、64 MiB、25 万数值。单文件默认 8 MiB，标准 metrics.json、results.json、metrics.csv、scores.csv 为 32 MiB，每文件最多 4 万字段。多项目合计最多 60 万字段。检查 issues。截断后唯一命中仅在已读部分成立。
 - Atlas 记录核对计划、记录、原始结果的摘要与运行标识。合成结果默认排除，仅在专门核查模拟时使用 --include-synthetic。需要完整核验时用 Atlas 的 validate-record。旧文件标为 execution unknown，来源路径和哈希只定位版本。核对原始运行状态、统计单位、数据划分和样本重叠。
@@ -34,4 +34,22 @@ python3 scripts/track_run.py --root /project -- python3 train.py
 
 报告按稿件哈希、行列和原始数字定位。普通主张带所在语句，表格包含表头、行名和单元格位置。精确且唯一出现的台账主张可用 link_indices 跳回候选。查看来源哈希、字段指针、原值、倍率、相同记录的其他值和匹配词。按显示精度舍入，结合显式单位、表头或表题尝试比例换算。百分比和百分点必须另核分母及比较方向。数字匹配无法证明差值、因果、统计显著或方法归属。
 
-candidate 表示有上下文线索，weak 仅数字吻合。ambiguous 保留并列，最多展示十条。crowded 表示候选超过 512 条。unresolved 表示没有可用候选。退出 0 仅表示报告已生成。核实前不修改证据状态。来源冲突、别名、复杂口径或改稿前后语义检查使用[精确配置与关系核查](claim-links.md)，复用已核实的定位，不重复建立台账。
+candidate 表示有上下文线索，weak 仅数字吻合。ambiguous 保留并列，最多展示十条。crowded 表示超过 512 条，按同一记录的其他数值或分母等线索仍无法缩小到可排序的范围。unresolved 表示没有可用候选。退出 0 仅表示报告已生成。核实前不修改证据状态。来源冲突、别名、复杂口径或改稿前后语义检查使用[精确配置与关系核查](claim-links.md)，复用已核实的定位，不重复建立台账。
+
+## 口径、版本与重复证据
+
+- 对照表头、原句和字段路径中的条件成功率、共同子集、固定分母、训练或测试集、微平均与宏平均、上下界等。明确冲突见 excluded。检查 statistical_scope、denominator 和 rate_role，例如 1/40 (2.5%) 应分别回到分子、分母和比例。缺少字段定义时仍需核查原始计算。
+- 对两个明确主体与两个按序数值，检查“分别”、respectively 及前一句中的先行词。前者、后者只在相邻语境内解析。遇到多主体、别名或隐含顺序，回到原文检查 subject 与 binding。
+- 先看 sources 中的 identity、ledgers、references 和运行状态。正文中的版本号、指向结果的链接和明确采用某次运行的表述参与定位。检查 version_matches、explicit_selection 和 competing_examples。不能按文件时间推定正确版本，历史记录也可能与正文同值。
+- 对同目录的静态 \input{rows.tex} 或 \readrows rows.tex，主稿能向唯一引用的行文件传递表头，见 included_by。工具不执行 TeX。指定的 Markdown 稿件或明确链接该稿的证据账可引入项目内原本跳过的复核目录结果。仅识别常规本地链接，核对证据账哈希和实际链接。
+- 同一项目与运行内，身份一致、整文件摘要相同且指针相同的副本，或同一数组中带标识的完全重复记录，可在 equivalent 中展开。groups 和 duplicates 记录归组后数量与折叠数。配置与观察相同、阈值不同的相关行列在 threshold_families，保留各自指针。组数不能当作独立实验次数。
+
+## 重复扫描大型项目
+
+默认不写缓存。需要复用时可追加以下参数，使用当前用户独占、位于项目外的真实目录。缓存含研究字段和数值，禁止放进共享或同步目录。
+
+~~~sh
+python3 scripts/auto_evidence.py --root /project --cache-dir "$HOME/.cache/paper-evidence/fields"
+~~~
+
+每次重新枚举文件、核对运行记录并读取内容计算 SHA-256。项目、相对路径、模拟数据选项、格式版本与内容摘要一致才复用解析结果。损坏条目重新解析，删除的来源不参与匹配。查看 cache 中的 reused、parsed、invalid 和 oversize，以及 issues 中的读写警告。缓存只减少重复解析，首次建立可能更慢。不再需要时可移除专用缓存。
