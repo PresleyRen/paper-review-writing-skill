@@ -151,6 +151,14 @@ class Binding(unittest.TestCase):
         self.assertEqual([x["links"][0]["run"] for x in self.links()], ["r","t"])
         self.assertEqual([x["status"] for x in self.links()],["candidate","candidate"])
 
+    def test_paired_postposed_names(self):
+        self.save("paper.tex","Rates were 31% for Beta and 31% for Alpha.")
+        self.src["unit"] = "percent"
+        self.cfg["entities"] = {"b":["Beta"],"a":["Alpha"]}
+        rows = self.links()
+        self.assertEqual([x["links"][0]["pointer"] for x in rows], ["/Beta/hit","/Alpha/hit"])
+        self.assertEqual([x["status"] for x in rows],["candidate","candidate"])
+
     def test_invalid_cli(self):
         self.save("bad.json",'{"paper":"paper.tex","sources":[]}')
         p = subprocess.run([sys.executable,cl.__file__,self.root/"bad.json"],

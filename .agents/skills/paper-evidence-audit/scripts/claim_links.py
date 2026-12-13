@@ -14,7 +14,7 @@ import re
 import sys
 
 from extract_audit_items import NUMBER_RE, extract_text
-from relations import PRONOUN, compare, mentions, sentences, spans
+from relations import PRONOUN, compare, following_owner, mentions, sentences, spans
 
 
 def unique(pairs):
@@ -219,6 +219,7 @@ def link(text, path, records, aliases, entities=None):
                     previous = part
         start, local, previous, who, nearby, actors = next(
             ctx for ctx in reversed(contexts[line]) if ctx[0] < col)
+        who = following_owner(s[start:], col-1-start+len(tok), actors) or who
         if who is None and actors:
             preceding = [name for _, b, name in actors if start+b <= col-1]
             if len(set(preceding)) == 1:

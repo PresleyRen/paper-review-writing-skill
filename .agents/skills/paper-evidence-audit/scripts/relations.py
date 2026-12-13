@@ -87,6 +87,16 @@ CONDITION = re.compile(
     r"|\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", re.I)
 
 
+def following_owner(text, end, hits):
+    """In 'x for A and y for B', each for-phrase binds to the preceding value."""
+    for a, _, name in hits:
+        if a >= end:
+            if re.fullmatch(r"\s+(?:for|with)\s+", text[end:a], re.I):
+                return name
+            break
+    return None
+
+
 def frames(text, entities):
     """Keep multiplicity. Carry only one unambiguous antecedent sentence."""
     previous = []
@@ -133,6 +143,7 @@ def frames(text, entities):
                                 r"samples?|sessions?|questions?|windows?|requests?|records?|failures?|"
                                 r"false alarms?|misses|cases?|trials?|tokens?|pages?|rounds?|hits?)\b",
                                 s[m.end():], re.I)
+                owner = following_owner(s, m.end(), hits) or owner
                 counts.append((m.group().replace(",", ""), owner or (prior or [None])[0],
                                unit.group(1).casefold() if unit else None))
             if counts or cues or comparisons or prior or len(named) >= 2:
