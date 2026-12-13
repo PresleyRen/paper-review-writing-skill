@@ -28,5 +28,9 @@ jobs:
         run: python3 tools/test_paper_tools.py
       - name: Check evidence candidate extraction
         run: python3 .agents/skills/paper-evidence-audit/scripts/test_extract_audit_items.py
+      - name: Exercise claim binding and relationship checks
+        run: |
+          python3 .agents/skills/paper-evidence-audit/scripts/test_claim_links.py
+          python3 evals/run_claim_benchmark.py evals/claim-cases/cases.json --root evals/claim-cases --check
       - name: Check target-journal search
         run: python3 .agents/skills/paper-draft/scripts/test_find_venue_papers.py

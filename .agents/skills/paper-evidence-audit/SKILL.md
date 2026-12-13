@@ -1,6 +1,6 @@
 ---
 name: paper-evidence-audit
-description: "Audit academic manuscript claims, numbers, figures, and citations against supplied evidence. 用于数字单位核查、引用核验、终稿降维核查和投稿前事实检查。Use for a requested evidence audit or a concrete contradiction. Keep contradiction checks local; do not launch a full audit for ordinary language editing."
+description: "Audit academic manuscript claims, numbers, figures, and citations against supplied evidence. 用于论文主张与实验结果绑定、跨句比较关系核查、数字单位核查、引用核验、终稿降维核查和投稿前事实检查。Use for a requested evidence audit or a concrete contradiction. Keep contradiction checks local; do not launch a full audit for ordinary language editing."
 ---
 
 # Paper Evidence Audit
@@ -15,6 +15,10 @@ description: "Audit academic manuscript claims, numbers, figures, and citations 
 3. 列出实际可用的记录：实验原始输出、分析脚本、配置、表格源文件、图源和文献原文。区分已读取、仅提供摘要、不可访问。
 4. 读取 references/audit_protocol.md，按与当前任务有关的部分执行。不要因本技能存在而重新审查每次语言润色。
 5. 涉及新增或变更引文、引用核查、投稿前审查时，必须读取并执行 [Citation verification](references/citation-verification.md) 的相应模式：先准入、再复核。核查每个引文的身份、字段、发表状态和具体论点支持；仅有 DOI 或题录不得视为支持。独立核查按宿主实际能力执行。
+
+## 绑定结果与跨句比较
+
+需要把稿件主张对应到本地实验结果，或检查改稿中的跨句指代、基线与指标变化时，先读[主张、结果和改稿核查](references/claim-links.md)。从现成材料整理本次配置，在技能目录运行 `python3 scripts/claim_links.py /path/to/audit.json`。按主张给出行列、运行版本、字段指针、匹配依据及未决冲突。直接复用既有台账和核查结果，不要让用户手抄字段。没有结果文件时仍可单独比较原稿与修订稿。
 
 ## 提取候选核查项
 
@@ -74,5 +78,6 @@ needs_interpretation 标记人工核查结果；保留原始候选 TSV 的 unver
 ## 本地自测
 
     python3 .agents/skills/paper-evidence-audit/scripts/test_extract_audit_items.py
+    python3 .agents/skills/paper-evidence-audit/scripts/test_claim_links.py
 
 测试覆盖候选提取和输入保护；不验证任何真实论文的科学结论。

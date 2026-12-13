@@ -1,0 +1,24 @@
+[
+  {
+    "paper":"paper.md", "result":"results.json",
+    "quote":"We selected Falcon. It solved 42 tasks.",
+    "value":42, "unit":"number", "scale":1, "pointer":"/Falcon/hits",
+    "entities":{"F":["Falcon"],"P":["Pine"]},
+    "mutations":[
+      {"old":"Falcon","new":"Pine","wrong":true},
+      {"old":"42","new":"24","wrong":true},
+      {"old":"selected","new":"chose","wrong":false}
+    ]
+  },
+  {
+    "paper":"paper.md", "result":"results.json",
+    "quote":"Oak trailed Pine. The former solved 36 tasks.",
+    "value":36, "unit":"number", "scale":1, "pointer":"/Oak/hits",
+    "entities":{"O":["Oak"],"P":["Pine"]},
+    "mutations":[
+      {"old":"former","new":"latter","wrong":true},
+      {"old":"trailed","new":"beat","wrong":true},
+      {"old":"tasks","new":"tasks in total","wrong":false}
+    ]
+  }
+]
