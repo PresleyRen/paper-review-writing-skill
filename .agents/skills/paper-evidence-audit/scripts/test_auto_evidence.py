@@ -348,6 +348,184 @@ Pine & 73.5 & 4.5 \\
         with self.assertRaisesRegex(ValueError, "incomplete"):
             scan(self.root)
 
+    def assess(self, text, obj, venue=None):
+        from review_paper import assess
+
+        self.put("main.md", text)
+        self.put("metrics.json", obj)
+        return assess(self.root, scan(self.root), venue)
+
+    pair_table = "| Model | Accuracy |\n|---|---|\n| Pine | 90% |\n| Oak | 80% |\n\n"
+    measured = {"Pine": {"accuracy": 0.9}, "Oak": {"accuracy": 0.8}}
+
+    def test_independent_column_and_primary_rule(self):
+        self.put(
+            "main.md",
+            "| 主配置 | A接受 | U未知 |\n|---|---|---|\n| PineBase | 13 | 13 |\n| PinePlus | 13 | 13 |",
+        )
+        rows = {"pine3": dict(A=13, U=13), "pine3_plus": dict(A=13, U=13)}
+        self.put(
+            "runs/v2/metrics.json",
+            dict(primary_pair=list(rows), scores=dict(raw=rows, adjusted=rows)),
+        )
+        self.put("protocol.json", dict(primary_rule="adjusted"))
+        got = self.doc()["links"]
+        self.assertEqual(
+            [r["definition"]["pointer"] for r in got],
+            ["/scores/adjusted/" + m + "/" + f for m in rows for f in ("A", "U")],
+        )
+        self.assertTrue(all("primary_rule" in r["definition"]["primary"] for r in got))
+        self.put(
+            "runs/v2/metrics.json",
+            dict(primary_rule="raw", primary_pair=list(rows), scores=dict(raw=rows, adjusted=rows)),
+        )
+        self.assertTrue(all(not r["links"] for r in self.doc()["links"]))
+
+    def test_config_id_and_scaled_column_only(self):
+        self.put(
+            "main.md",
+            "分数乘100显示。\n\n| 配置 | 全局分 | 全局USD/任务 |\n|---|---|---|\n| v0/a/0.1 | 52.5 | 0.23 |",
+        )
+        self.put(
+            "metrics.json",
+            {
+                "configs": [
+                    {"id": v, "global": {"score": 0.525, "cost_usd": 0.23}}
+                    for v in ("v0/a/0", "v0/a/0.1")
+                ]
+            },
+        )
+        rows = [r for r in self.doc()["links"] if r.get("cell", 0) > 1]
+        self.assertEqual([r["links"][0]["scale"] for r in rows], [100, 1])
+        self.assertTrue(all("/configs/1/" in r["definition"]["pointer"] for r in rows))
+
+    def test_declared_alias_and_group(self):
+        self.put("main.md", "|Method|Acc|\n|---|---|\n|Blue / Red|87%|")
+        obj = dict(
+            method_aliases={"Blue": "p1", "Red": "p2"},
+            column_map={"Acc": "success"},
+            scores={"p1": {"success": 0.87}, "p2": {"success": 0.87}},
+        )
+        self.put("metrics.json", obj)
+        row = self.doc()["links"][0]
+        self.assertEqual(row["status"], "ambiguous")
+        self.assertEqual(
+            [i["pointer"] for i in row["method_group"]],
+            ["/scores/p1/success", "/scores/p2/success"],
+        )
+        obj["scores"]["p2"]["success"] = 0.5
+        self.put("metrics.json", obj)
+        self.assertEqual(self.doc()["links"][0]["status"], "unresolved")
+
+    def test_mixed_number_and_order(self):
+        from auto_evidence import occurrences
+
+        text = "甲组的Alpha42.0455%、Beta32.5%，型号B12不算。"
+        rows = [r for r, *_ in occurrences(text, "main.md")]
+        self.assertEqual([r["raw"] for r in rows], ["42.0455%", "32.5%"])
+        self.assertEqual(text.index("42") + 1, rows[0]["column"])
+        for t in (
+            "Pine、Oak、Birch 分别有 14、15、16 个。",
+            "Pine, Oak, and Birch scored 14, 15, and 16, respectively.",
+        ):
+            self.assertEqual(
+                [r["subject"] for r, *_ in occurrences(t, "paper.md")], ["Pine", "Oak", "Birch"]
+            )
+        t = "We compared Pine and Oak. 按照原规则、消除例外后，分别有 14 和 16 个。"
+        self.assertEqual([r["subject"] for r, *_ in occurrences(t, "paper.md")], ["Pine", "Oak"])
+
+    def test_nested_failed_and_synthetic(self):
+        for field in (dict(status="failed"), dict(synthetic=True)):
+            r = self.assess(
+                self.pair_table, dict(Pine=dict(accuracy=0.9, **field), Oak=dict(accuracy=0.8))
+            )
+            self.assertEqual(r["status"], "review_required")
+            self.assertFalse(r["documents"]["main.md"]["values"][0]["links"])
+
+    def test_percent_units(self):
+        r = self.assess(
+            self.pair_table.replace("90%", "0.9%"),
+            dict(self.measured, units=dict(accuracy="fraction")),
+        )
+        self.assertEqual(r["status"], "hold")
+        self.assertEqual(r["documents"]["main.md"]["counts"]["value_conflict"], 1)
+        r = self.assess(self.pair_table.replace("90%", "0.9%"), self.measured)
+        self.assertEqual(r["status"], "review_required")
+
+    def test_verified_narrow_claim(self):
+        for claim in [
+            "Oak achieved higher accuracy than Pine.",
+            "Oak的准确率高于Pine。",
+            "Oak outperformed Pine on accuracy.",
+        ]:
+            r = self.assess(self.pair_table + claim, self.measured, "TMLR")
+            self.assertEqual(r["status"], "hold")
+            self.assertEqual(
+                r["documents"]["main.md"]["claims"][0]["verdict"], "contradicted_direction"
+            )
+        r = self.assess(
+            self.pair_table + "Pine had higher accuracy than Oak.", self.measured, "JMLR"
+        )
+        self.assertEqual(r["status"], "local_checks_clear")
+        self.assertFalse(r["editor"]["policy_verified"])
+        self.assertEqual(r["documents"]["main.md"]["counts"]["supported_direction"], 1)
+        for claim in (
+            "Oak outperformed Pine.",
+            "Pine did not have higher accuracy than Oak.",
+            "Pine always wins.",
+        ):
+            self.assertEqual(
+                self.assess(self.pair_table + claim, self.measured)["status"], "review_required"
+            )
+
+    def test_false_value_and_hold(self):
+        for claim in (
+            "Oak achieved 90% accuracy.",
+            "Oak的准确率为90%。",
+            "[RESULT NEEDED]",
+            "TODO: author approval",
+        ):
+            self.assertEqual(self.assess(self.pair_table + claim, self.measured)["status"], "hold")
+        self.assertEqual(
+            self.assess(self.pair_table, dict(self.measured, paper_go=False))["status"], "hold"
+        )
+        self.assertEqual(
+            self.assess(self.pair_table, dict(self.measured, decision=dict(advance=False)))[
+                "status"
+            ],
+            "review_required",
+        )
+
+    def test_named_rule_overrides_default_and_primary_metric(self):
+        self.put("main.md", "Table 1. Rule: new\n\n|Model|Primary metric|\n|--|--|\n|Oak|30%|")
+        self.put(
+            "metrics.json",
+            dict(
+                primary_metric="recall",
+                primary_rule="old",
+                old={"Oak": {"recall": 0.3}},
+                new={"Oak": {"recall": 0.3}},
+            ),
+        )
+        row = next(r for r in self.doc()["links"] if r["raw"] == "30%")
+        self.assertEqual(row["definition"]["pointer"], "/new/Oak/recall")
+
+    def test_cli_review_read_only(self):
+        self.put("main.md", self.pair_table + "Oak had higher accuracy than Pine.")
+        self.put("metrics.json", self.measured)
+        cmd = [
+            sys.executable,
+            str(Path(__file__).with_name("review_paper.py")),
+            "--root",
+            str(self.root),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        self.assertIn("方向相反", proc.stdout)
+        self.assertEqual(sorted(f.name for f in self.root.iterdir()), ["main.md", "metrics.json"])
+        self.assertEqual(
+            subprocess.run(cmd + ["--paper", "../outside.md"], capture_output=True).returncode, 2
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

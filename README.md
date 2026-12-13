@@ -66,6 +66,10 @@ cd paper-review-writing-skill
 
 `paper-harness` 是调度入口，单独复制它不会安装另外七个技能。下方安装器负责复制完整套件。此前参考的 anti-defensive-writing、Writing & Thinking with AI Assistance 和图片方法已按用途整合为规则；使用本套件无需另行安装这些方法来源。对应关系见 [技能指南的整合对照表](SKILL_GUIDE.md#3-之前的方法整合到哪里了)。
 
+## 作者自查与投稿准备度
+
+直接说“检查这篇稿子里的核心结论，从编辑和审稿人角度告诉我能否投稿”。[作者初审流程](.agents/skills/paper-evidence-audit/references/author-review.md)说明如何利用项目现有配置和结果定位证据，核对比较方向，并用公开审稿指南与已发表论文解释修改优先级。完整验收交给 Paper Review Atlas。
+
 ## 从实验到论文
 
 [自动记录和跨项目查找](.agents/skills/paper-evidence-audit/references/auto-evidence.md)支持本地命令完成回执、Atlas 结果、旧项目的 JSON 和表格文件。论文核查先尝试只读定位，返回原句或表格位置、版本摘要和字段候选。工具结合分母、统计口径、相邻句和运行版本区分同值结果，归组副本并保留原始定位。大型项目可选用本地字段缓存。审阅后再决定主张是否成立。

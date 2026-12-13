@@ -9,6 +9,12 @@ Give a demanding, specific assessment of what the supplied paper establishes.
 Make criticism useful through evidence, consequences, and a decisive repair.
 Do not equate an aggressive tone with a strong review.
 
+## Author-side editorial and reviewer assessment
+
+When an author asks whether a manuscript is ready, separate the editor's scope and package checks from the reviewer's technical judgment. Use the current venue's public instructions. For comparable published papers, identify the exact section, control or table that addresses the same type of claim, and explain which lesson transfers. Publication alone cannot establish an acceptance rule. Never imply access to private review histories.
+
+If available, use the sibling paper-evidence-audit skill's references/author-review.md and its read-only review_paper.py for local measurements. Reuse existing results and preserve the reviewed version. Explain the strongest defensible claim, the most consequential alternative explanation, the smallest repair and how to verify it. Give a concrete author recommendation even when evidence is missing. For formal publication readiness use Paper Review Atlas and its current acceptance protocol.
+
 ## Fix the review boundary
 
 1. Identify the requested scope: one claim, a section, a full paper,

@@ -33,6 +33,7 @@ from evidence_context import (
     versions,
 )
 from evidence_index import FieldIndex
+from table_schema import TableSchema, column_names, key as schema_key
 
 SYNONYMS = {
     "development": "dev",
@@ -106,7 +107,7 @@ def occurrences(text, path, inherited=None):
         if not headers or len(parts) != len(headers):
             headers, table_id = parts, f"L{i}"
             prev = next((x for x in reversed(lines[max(0, i - 4) : i - 1]) if x.strip()), "")
-            if re.search(r"(?:×|\\times|\*)\s*100\b", prev):
+            if re.search(r"(?:×|\\times|\*|乘)\s*100(?!\d)", prev):
                 caption = prev
             meta[i] = None
             continue
@@ -156,11 +157,23 @@ def occurrences(text, path, inherited=None):
                         unit = "percent"
             if unit == "number" and idx and re.search(r"(?:×|\\times|\*)\s*100\b", caption):
                 unit = "scaled100"
+            if (
+                unit == "number"
+                and idx
+                and re.search(r"(?:分数|得分|score).*?乘\s*100(?!\d)", caption, re.I)
+                and re.search(r"分$|^分差|score", header, re.I)
+            ):
+                unit = "scaled100"
             loc.update(
                 cell_text=parts[idx][:120],
                 table=table,
                 row=parts[0],
                 row_header=heads[0],
+                conditions=[
+                    v
+                    for h, v in zip(heads, parts)
+                    if re.search(r"策略|方法|模型|配置|policy|method|model|config", h, re.I)
+                ],
                 header=header,
                 cell=idx + 1,
                 caption=caption[:140],
@@ -178,6 +191,25 @@ def occurrences(text, path, inherited=None):
             subject, mode = binding(context, col - 1 - start, previous.get((i, start), ""))
             if mode:
                 loc.update(subject=subject, binding=mode)
+            # Exact assertion grammar only. Do not infer a subject across
+            # qualifiers, negations, planned values or model comparisons.
+            metric = r"(accuracy|precision|recall|F1|latency|loss|error|score)"
+            plain = re.fullmatch(
+                r"([A-Za-z][\w.-]*)\s+(?:achieved|obtained|recorded|had)\s+"
+                + re.escape(raw)
+                + r"\s+"
+                + metric,
+                context.strip(),
+                re.I,
+            )
+            chinese = re.fullmatch(
+                r"([A-Za-z][A-Za-z0-9_-]*)(?:的)?(准确率|精确率|召回率|延迟)(?:为|是|达到)"
+                + re.escape(raw),
+                context.strip(),
+            )
+            if plain or chinese:
+                m = plain or chinese
+                loc.update(subject=m[1], metric_name=m[2], binding="statement")
         if i not in meta:
             loc["statement"] = context[:300]
         yield loc, value, unit, context
@@ -190,7 +222,14 @@ def support(ptr):
     return ""
 
 
-def scaled(x, unit, names):
+def scaled(x, unit, names, declared=""):
+    declared = declared.lower()
+    if unit == "percent" and declared in ("fraction", "proportion", "ratio"):
+        yield x * 100, 100
+        return
+    if unit == "percent" and declared in ("pct", "percent", "percentage", "%"):
+        yield x, 1
+        return
     if unit == "scaled100":
         yield x * 100, 100
     elif unit == "number":
@@ -225,6 +264,7 @@ def match(text, path, rows, sources, inherited=None, owner=None):
                 preferred.add(origin)
     lines = text.splitlines()
     tokens = list(occurrences(text, path, inherited))
+    schema = TableSchema(tokens, rows, sources)
     requests = defaultdict(set)
     for loc, val, unit, context in tokens:
         requests[unit, min(0, val.as_tuple().exponent)].add(val)
@@ -245,8 +285,11 @@ def match(text, path, rows, sources, inherited=None, owner=None):
         if ptr.rpartition("/")[2].lower() in ("n", "denominator", "sample_size", "n_total"):
             denominators[origin, parent].add(str(x))
         names = words(ptr) if use_units and abs(x) <= 1 else set()
+        declared = (
+            sources[origin].get("schema", {}).get("units", {}).get(ptr.rpartition("/")[2], "")
+        )
         for unit, places in requests:
-            for display, scale in scaled(x, unit, names):
+            for display, scale in scaled(x, unit, names, declared):
                 if unit == "number" and places == 0 and x != x.to_integral_value():
                     continue
                 rounded = display.quantize(Decimal(1).scaleb(places), rounding=ROUND_HALF_UP)
@@ -291,8 +334,26 @@ def match(text, path, rows, sources, inherited=None, owner=None):
         line_refs = set(re.findall(r"\]\(([^)\n]+)\)", lines[loc["line"] - 1]))
         linked_names = {os.path.normpath(Path(path).parent / r) for r in line_refs}
         choices = buckets[key]
+        definitions = schema.lookup(loc)
+        if len(definitions) == 1:
+            loc["definition"] = definitions[0]
+        if len(definitions) > 1:
+            loc["method_group"] = definitions
+        explicit = {(d["source"], d["pointer"]) for d in definitions}
+        if explicit:
+            choices = [
+                (
+                    o,
+                    p,
+                    x,
+                    sc,
+                    lab if isinstance(lab, set) else words(" ".join(lab) + " " + support(p)),
+                )
+                for o, p, x, sc, lab in chain(choices, overflow[key])
+                if (o, p) in explicit
+            ]
         narrowed = False
-        if totals[key] > 512:
+        if totals[key] > 512 and not explicit:
             # Do not rank a truncated prefix. Require two distinct companion
             # values from the same row before considering high-frequency counts.
             choices = []
@@ -342,6 +403,7 @@ def match(text, path, rows, sources, inherited=None, owner=None):
         scope = facets(focus_text)
         denom = fraction_den or explicit_denominator(focus_text)
         label = metric_tags(focus_text)
+        field_names = column_names(focus_text) if "table" in loc else set()
         subject = loc.get("subject")
         discarded = Counter()
         requested = re.search(
@@ -351,6 +413,16 @@ def match(text, path, rows, sources, inherited=None, owner=None):
         )
         row_field = loc.get("row_header", "").strip("$ ").lower()
         row_value = loc.get("row", "").strip("$ ").replace(",", "")
+        condition_terms = set()
+        for value in loc.get("conditions", []):
+            for phrase, token in (
+                ("普通", "ordinary"),
+                ("固定", "fixed"),
+                ("随机", "random"),
+                ("剩余", "remaining"),
+            ):
+                if phrase in value:
+                    condition_terms.add(token)
         by_source = {}
         for origin, ptr, x, scale, tags in choices:
             identity = sources[origin]["identity"]
@@ -419,8 +491,10 @@ def match(text, path, rows, sources, inherited=None, owner=None):
                 siblings = corroboration[loc["line"], origin, group[1]] - {val}
                 if len(siblings) >= 2:
                     companions |= siblings
-            if subject and not (
-                words(subject) & tags or subject.casefold() in ptr.lower().split("/")
+            if (
+                subject
+                and not explicit
+                and not (words(subject) & tags or subject.casefold() in ptr.lower().split("/"))
             ):
                 discarded["subject"] += 1
                 continue
@@ -446,17 +520,51 @@ def match(text, path, rows, sources, inherited=None, owner=None):
                 and not re.search(r"(?:^|[/_])seeds?(?:[_/]|$)", ptr, re.I)
             )
             primary = primary_mapping(ptr, sources[origin])
+            # Intervals and point estimates may coincide after rounding.
+            point = (
+                "table" in loc
+                and bool(re.match(r"^[^()]*[（(]", loc["cell_text"]))
+                and (loc["cell_text"].split("(")[0].split("（")[0].strip("*$ ") == loc["raw"])
+            )
+            interval = bool(
+                re.search(r"(?:^|[/_])(?:ci|interval|lower|upper|lo|hi)(?:[/_]|$)", ptr, re.I)
+            )
+            primary_paths = [
+                n
+                for n, v in sources[origin].get("schema", {}).items()
+                if n.startswith("primary_") and any(a in ptr.split("/")[:-1] for a in v)
+            ]
+            # When the heading describes a whole panel, a summary is stronger
+            # than an auxiliary control or audit unless that comparison is named.
+            main_summary = bool(
+                "table" in loc
+                and re.search(r"\b(?:total|pooled|overall|all)\b|合计|总体", focus_text, re.I)
+                and re.search(r"(?:^|[/-])summary\.", origin, re.I)
+                and not re.search("control|ablation|audit|对照|消融", context, re.I)
+            )
+            # Explicit subgroup result, not a count in a sibling experiment.
+            named_scope = bool(
+                re.search(r"\b(?:select(?:ed|or)?|subset)\b", context, re.I)
+                and re.search(r"selected|subset", ptr, re.I)
+            )
             score = (
+                bool(explicit),
                 bool(ids),
                 linked,
                 active,
                 origin in preferred,
+                point and not interval,
                 bool(denom and known),
                 len(aligned),
+                "table" not in loc and len(companions) >= 2,
                 adjacent,
                 role_match(role, leaf.lower()),
                 row_exact,
                 row_support,
+                named_scope,
+                schema_key(leaf) in field_names,
+                len(condition_terms & tags),
+                main_summary,
                 summary,
                 metric,
                 aggregate,
@@ -477,7 +585,9 @@ def match(text, path, rows, sources, inherited=None, owner=None):
                         explicit_selection=active,
                         adjacent=hint if adjacent else None,
                         linked_in_line=linked,
+                        main_summary=main_summary,
                         primary_mapping=primary,
+                        primary_paths=primary_paths,
                         rate_role=role,
                         row_key_match=row_exact,
                         statistical_scope=sorted(aligned),
@@ -510,6 +620,11 @@ def match(text, path, rows, sources, inherited=None, owner=None):
             if alternatives:
                 winner["competing_count"] = len(alternatives)
                 winner["competing_examples"] = alternatives[:4]
+        if len(definitions) > 1:
+            winners = [r for _, r in ranked] if len(ranked) == len(definitions) else []
+        if any(sources[r["source"]].get("schema", {}).get("conflicts") for r in winners):
+            loc["conflicting_declarations"] = True
+            winners = []
         if len(ranked) > 1 and loc.get("binding") == "unordered":
             # Co-occurring numbers cannot establish entity order.
             winners = [r for _, r in ranked]
@@ -604,6 +719,8 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
         )
         if folder == root and not papers:
             if len(discovered) != 1:
+                for source in meta.values():
+                    source.pop("dimensions", None)
                 return dict(
                     status="select_manuscript",
                     papers=discovered,
@@ -657,6 +774,8 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
             except (ValueError, OSError, csv.Error) as exc:
                 issues.append(f"claim ledger: {exc}")
         result["manuscripts"][name] = doc
+    for source in sources.values():
+        source.pop("dimensions", None)
     return result
 
 

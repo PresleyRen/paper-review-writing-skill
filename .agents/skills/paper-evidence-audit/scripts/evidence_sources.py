@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 
 from claim_links import fields, leaves, unique
+from table_schema import declarations, merge_protocol
 
 SKIP = {
     "node_modules",
@@ -292,7 +293,12 @@ def inventory(root):
                 continue
             if suffix not in {".csv", ".json", ".tsv"} or EXCLUDE.search(name):
                 continue
-            if output or RESULT_FILE.search(name) or rel in explicit:
+            if (
+                output
+                or RESULT_FILE.search(name)
+                or rel in explicit
+                or re.search(r"(?:^|[-_])(?:audit|census)[-_].*\.json$", name, re.I)
+            ):
                 priority = (
                     1
                     if name.lower() in {"metrics.json", "results.json", "scores.csv"}
@@ -439,6 +445,7 @@ def duplicate_rows(data, meta):
     # explicit observation identity and identical complete records in one array.
     repeated = {}
     threshold_rows = {}
+    dimensions = {}
 
     def walk(obj, path):
         if isinstance(obj, list):
@@ -447,6 +454,28 @@ def duplicate_rows(data, meta):
                 if not isinstance(row, dict):
                     continue
                 prefix = f"{path}/{i}"
+                # Preserve literal composite configuration IDs. They are labels,
+                # never filenames and never numeric measurements.
+                labels = [
+                    v
+                    for k, v in row.items()
+                    if k
+                    in (
+                        "config_id",
+                        "condition_id",
+                        "id",
+                        "config",
+                        "configuration",
+                        "model",
+                        "method",
+                        "policy",
+                        "rule",
+                    )
+                    and isinstance(v, str)
+                    and re.fullmatch(r"[\w./+ -]{1,128}", v)
+                ]
+                if labels and len(dimensions) < 10000:
+                    dimensions[prefix] = labels
                 # Same configuration and observations at different thresholds
                 # describe related checks. Never infer independent replications.
                 if (
@@ -474,10 +503,23 @@ def duplicate_rows(data, meta):
                     walk(v, path + "/" + k.replace("~", "~0").replace("/", "~1"))
 
     walk(data, "")
+    if dimensions:
+        meta["dimensions"] = dimensions
     if repeated:
         meta["repeat_rows"] = repeated
     if threshold_rows:
         meta["threshold_rows"] = threshold_rows
+
+
+def eligible_tree(data, allow_synthetic):
+    """Keep indices stable even for failed rows nested below a successful root."""
+    if isinstance(data, dict):
+        if not eligible(data, allow_synthetic):
+            return None
+        return {k: eligible_tree(v, allow_synthetic) for k, v in data.items()}
+    if isinstance(data, list):
+        return [eligible_tree(v, allow_synthetic) for v in data]
+    return data
 
 
 def parsed(raw, rel, allow_synthetic):
@@ -485,6 +527,7 @@ def parsed(raw, rel, allow_synthetic):
     if rel.lower().endswith(".json"):
         data = decode(raw)
         if isinstance(data, dict):
+            meta["schema"] = declarations(data)
             for k in (
                 "experiment_id",
                 "run_id",
@@ -522,6 +565,7 @@ def parsed(raw, rel, allow_synthetic):
             data = {
                 k: v for k, v in data.items() if RUNTIME.search(k) and isinstance(v, (int, Decimal))
             }
+        data = eligible_tree(data, allow_synthetic)
         duplicate_rows(data, meta)
         entries = leaves(data)
     else:
@@ -537,7 +581,11 @@ def parsed(raw, rel, allow_synthetic):
 def index_rows(entries):
     rows = []
     for ptr, labels, value in entries:
-        if re.search(r"(?:^|[/_])(?:ids?|hashes|sha256|audit|timestamps?)(?:/|$)", ptr, re.I):
+        if re.search(
+            r"(?:^|[/_])(?:ids?|hashes|sha256|audit|timestamps?|source_line(?:_one_based)?|line_number|column_number)(?:/|$)",
+            ptr,
+            re.I,
+        ):
             continue
         if len(rows) >= 40000:
             return rows, True
@@ -610,9 +658,29 @@ def discover(root, allow_synthetic=False, *, papers=(), cache=None):
                             issues.append(f"{rel}: cache write skipped ({error})")
                 else:
                     declared, rows, partial = saved
-                for k in ("repeat_rows", "threshold_rows"):
+                for k in ("repeat_rows", "threshold_rows", "dimensions"):
                     if k in declared:
                         meta[k] = declared.pop(k)
+                schema = declared.pop("schema", {})
+                parts = Path(rel).parts
+                if "runs" in parts and Path(rel).name in (
+                    "metrics.json",
+                    "results.json",
+                    "summary.json",
+                ):
+                    config = Path(*parts[: parts.index("runs")]) / "protocol.json"
+                    try:
+                        path = local(root, config)
+                        if path.is_file():
+                            body = read(path, 512 * 1024)
+                            proto = declarations(decode(body))
+                            if proto:
+                                merge_protocol(schema, proto)
+                                schema["protocol"] = {"path": str(config), "sha256": digest(body)}
+                    except (ValueError, OSError, RecursionError) as exc:
+                        issues.append(f"{config}: ignored protocol ({exc})")
+                if schema:
+                    meta["schema"] = schema
                 if declared:
                     meta["declared"] = declared
                     if "synthetic" in declared:

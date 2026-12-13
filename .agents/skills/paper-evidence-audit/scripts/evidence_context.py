@@ -114,8 +114,26 @@ def binding(sentence, offset, previous):
         return None, None
     nums = list(NUMBER_RE.finditer(sentence))
     prefix = sentence[: nums[0].start()] if nums else sentence
-    if not PAIR.search(prefix):
+    if not PAIR.search(prefix) and (len(nums) == 2 or not re.search(r"[,、]", prefix)):
         prefix = previous
+    if len(nums) >= 3:
+        names = re.search(
+            r"([A-Za-z][\w-]*(?:\s*(?:,|、|和|与|\band\b)\s*(?:and\s+)?[A-Za-z][\w-]*){2,})\s*(?:分别|依次|scored|achieved|obtained|had|were|are|$)",
+            prefix,
+            re.ASCII | re.I,
+        )
+        if names:
+            entities = re.split(
+                r"\s*(?:,|、|和|与|\band\b)\s*(?:and\s+)?", names[1], flags=re.I | re.ASCII
+            )
+            if len(entities) == len(nums) == len(set(entities)) and all(
+                re.search(r"[,，、和与]|\band\b", sentence[a.end() : b.start()], re.I)
+                for a, b in zip(nums, nums[1:])
+            ):
+                for entity, m in zip(entities, nums):
+                    if m.start() == offset:
+                        return entity, "ordered"
+        return None, "unordered"
     pairs = list(PAIR.finditer(prefix))
     if len(pairs) != 1 or len(nums) != 2:
         return None, "unordered"

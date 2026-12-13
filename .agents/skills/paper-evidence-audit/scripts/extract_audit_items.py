@@ -25,7 +25,7 @@ FIELDS = ("source_path", "line", "column", "context", "raw_token", "kind", "stat
 NUMBER_RE = re.compile(
     # Chinese prose often has no space before a signed number. Keep ASCII
     # identifiers and fractional/exponent suffixes from starting new tokens.
-    r"(?<![A-Za-z0-9_.])"
+    r"(?:(?<![A-Za-z0-9_.])|(?<=[A-Za-z]{3})(?=\d{1,3}\.\d+\\?[%％]))"
     r"(?:[+\-\u2212＋－]|\\ensuremath\{[+\-−]\}[ \t]*)?"
     r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
     r"(?:[eE][+\-\u2212]?\d+)?"

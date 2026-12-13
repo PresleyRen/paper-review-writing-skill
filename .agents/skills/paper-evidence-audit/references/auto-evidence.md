@@ -53,3 +53,11 @@ python3 scripts/auto_evidence.py --root /project --cache-dir "$HOME/.cache/paper
 ~~~
 
 每次重新枚举文件、核对运行记录并读取内容计算 SHA-256。项目、相对路径、模拟数据选项、格式版本与内容摘要一致才复用解析结果。损坏条目重新解析，删除的来源不参与匹配。查看 cache 中的 reused、parsed、invalid 和 oversize，以及 issues 中的读写警告。缓存只减少重复解析，首次建立可能更慢。不再需要时可移除专用缓存。
+
+## 从定义找字段
+
+- JSON 结果和同一实验 runs 上层的 protocol.json 可提供 primary_rule、primary_config、primary_pair、primary_method、primary_model、primary_metric、primary_endpoint。查看 sources 中的 schema 与 protocol 摘要。声明冲突会保留 conflicts，不能按文件顺序择一。协议是元数据，不能据此把计划当作结果。每次重新核对协议，缓存只复用结果字段。
+- 用已有 column_map、metric_definitions、metric_aliases、field_aliases、model_aliases、method_aliases 和 units 等字典。表头短名、行名、配置 ID 与字段路径参与查找。优先保留明确指明的规则。只有可辨识的配置和列才生成 definition。declared_pair 是根据两个已声明名称及公共词干推测的简称，需要回到方法部分确认。无需专门为了工具补写词表。
+- 单列多个方法用 method_group 保留各自字段。组内数值不一致时不要只选碰巧一致的成员。独立审计与同次实验同路径、同值的记录可作为 corroborated_by 线索，核对重算过程后才判断是否独立。复杂分组、多层表头、跨运行的同名条件仍需核对。
+- 核对中文倍数说明只修饰哪些列。百分比字段优先读取已声明的 fraction、ratio、proportion 或 percent、pct。不能凭 0 到 1 的取值范围判断百分比。复合格和区间需分别核分母、点估计和端点。
+- 找到多种可能出处时，查看 excluded、competing_examples、run_id、pointer 及原稿的选择依据。超过范围的来源、无可读记录或无明确方法归属应标明缺口。表头规则对每个字段最多核对 4096 个候选记录，超出时回到普通数字搜索，不作独立定义核验。

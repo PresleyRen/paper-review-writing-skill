@@ -123,10 +123,10 @@ def frames(text, entities):
             ordered = []
             if re.search(r"分别|依次|\brespectively\b", s, re.I):
                 candidates = named or previous
-                if len(candidates) == 2 and len(set(candidates)) == 2:
+                if 2 <= len(candidates) <= 10 and len(set(candidates)) == len(candidates):
                     values = [m for m in NUMBER_RE.finditer(s)
                               if not any(a <= m.start() < b for a,b,_ in hits)]
-                    if len(values) == 2 and (not hits or hits[-1][1] <= values[0].start()):
+                    if len(values) == len(candidates) and (not hits or hits[-1][1] <= values[0].start()):
                         ordered = candidates
             previous = list(dict.fromkeys(named)) if "|" not in line else []
             cues = [key for _, key in sorted((m.start(), key) for key, pat in PATTERNS

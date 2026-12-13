@@ -1,6 +1,6 @@
 ---
 name: paper-evidence-audit
-description: "Audit academic manuscript claims, numbers, figures, and citations against supplied evidence. 用于实验完成记录、跨项目查找实验来源、论文主张和表格与实验结果绑定、跨句比较关系核查、数字单位核查、引用核验、终稿降维核查和投稿前事实检查。Use for a requested evidence audit or a concrete contradiction. Keep contradiction checks local; do not launch a full audit for ordinary language editing."
+description: "Audit academic manuscript claims, numbers, figures, and citations against supplied evidence. 用于实验完成记录、跨项目查找实验来源、论文主张和表格与实验结果绑定、跨句比较关系核查、数字单位核查、引用核验、终稿核查、主配置与统计口径识别、作者投稿准备度初审。Use for a requested evidence audit or a concrete contradiction. Keep contradiction checks local; do not launch a full audit for ordinary language editing."
 ---
 
 # Paper Evidence Audit
@@ -16,11 +16,15 @@ description: "Audit academic manuscript claims, numbers, figures, and citations 
 4. 读取 references/audit_protocol.md，按与当前任务有关的部分执行。不要因本技能存在而重新审查每次语言润色。
 5. 涉及新增或变更引文、引用核查、投稿前审查时，必须读取并执行 [Citation verification](references/citation-verification.md) 的相应模式：先准入、再复核。核查每个引文的身份、字段、发表状态和具体论点支持；仅有 DOI 或题录不得视为支持。独立核查按宿主实际能力执行。
 
+## 作者问“结论成立吗”或“可以投稿吗”
+
+直接从指定稿件或当前项目开始，不让作者填写主配置、字段对照、审稿表或自评分。使用[作者初审流程](references/author-review.md)，先运行只读初审，再由助手阅读相关原文、证据、计算和现行规则，分别交付主张判断、编辑初筛和审稿意见。给新手先说决定与最重要的修改，用一处真实数字解释判断。仅问一个主张时限定范围。完整投稿验收沿用 Paper Review Atlas，初审不会代替正式验收或发起投稿。
+
 ## 绑定结果与跨句比较
 
 本地实验结果核查先读[自动发现和记录](references/auto-evidence.md)。从当前项目运行只读发现，按需限定稿件版本和其他已授权项目。实验已经完成时不要为补回执而重跑。对本来就要执行且已授权的本地实验，沿用 Atlas，或在普通命令前使用 track_run.py 记录变化。保留来源不明、同值多处和未读范围。
 
-遇到同值先核对指标、分母、子集、聚合方式和运行版本。展开归组中的原始路径，区分副本、不同阈值和独立重复。检查句内顺序与相邻句指代。多次核查同一大型项目时可在项目外启用私有字段缓存。候选只供定位，禁止据此自动确认主张。
+遇到同值先核对指标、分母、子集、聚合方式和运行版本。展开归组中的原始路径，区分副本、不同阈值和独立重复。检查句内顺序与相邻句指代。多次核查同一大型项目时可在项目外启用私有字段缓存。数值搜索只供定位。独立的行列定义可以支持有限的数值和方向核查。对整条主张仍要核对研究条件、原始计算和反证。
 
 需要指定字段、处理歧义，或检查改稿中的跨句指代、基线与指标变化时，读[主张、结果和改稿核查](references/claim-links.md)。从现成材料整理本次配置，在技能目录运行 `python3 scripts/claim_links.py /path/to/audit.json`。按主张给出行列、运行版本、字段指针、匹配依据及未决冲突。直接复用既有台账和核查结果，不要让用户手抄字段。没有结果文件时仍可单独比较原稿与修订稿。
 

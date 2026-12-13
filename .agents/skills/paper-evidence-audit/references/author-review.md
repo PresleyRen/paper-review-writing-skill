@@ -1,0 +1,49 @@
+# 作者自查、编辑初筛与审稿人复核
+
+## 从用户现有材料开始
+
+只读使用稿件和授权项目，不启动实验。优先复用已有记录。不要要求作者先会选指标、写配置或懂审稿标准。按任务自动执行下面适用的环节。完整初审应把程序结果和原文复核整合成一份中文判断，不把脚本长输出直接交给新手。
+
+在本技能目录运行。只有一个候选稿时省略 --paper。多稿先查项目清单、用户指向和版本记录，无法区分时再确认。--venue 可省略。其他实验根目录使用可重复的 --also-root。输出留在本机。
+
+~~~sh
+python3 scripts/review_paper.py --root /project
+python3 scripts/review_paper.py --root /project --paper paper/manuscript.md --venue TMLR --json
+~~~
+
+Markdown、TeX 和文本适用。PDF、Word 或图像用对应阅读工具另核版面与原图。结果状态 hold 表示发现数值冲突、暂停条件或待补项。review_required 表示需要复核。local_checks_clear 仅表示此次有限检查通过。退出 0 代表已生成报告。退出 1 需定位稿件，2 表示执行受阻。多文件按最需处理的一份提示。禁止自动提交、联系编辑或将私稿送到外部评审服务。
+
+## 先回答核心结论是否成立
+
+1. 从摘要、引言、结果和结论提取最影响读者判断的主张，保留原句行号、比较基线、干预和适用条件。即使脚本没有命中，也逐条检查重要的定性主张、否定、机制、外推和理论命题。
+2. 检查 [实验来源与定义](auto-evidence.md)。优先用行名、指标、分母、实验规则和配置查找字段，再比较显示值。比如 0.9 明确表示比例时应写为 90%。表格写 0.9% 就差了一百倍。相同的 90% 可能来自 9/10 和 90/100，不能互相代替。
+3. 程序可检查有明确定义的单格、简单中英文陈述及同表同来源的直接高低比较。consistent_value 和 supported_direction 只涉及数值或顺序。value_conflict 与 contradicted_direction 需核查字段身份、倍率、版本和原句。未覆盖的复句、别名、单位、相对变化、复杂比较及置信区间回原文和计算脚本核查。遇到不确定的匹配，要给出证据位置及无法消歧的原因。
+4. 由助手复核后按 [audit_protocol.md](audit_protocol.md) 给每条实质性结论判为有证据支持、仅内部一致、证据矛盾、缺少来源或需进一步解释。注明“何种条件下有效”。主终点没有通过时，检查论文是否改报次要指标，不能将停止条件扩展成整篇稿件无价值。复算可用已有记录进行，不自动追加实验或改变研究问题。
+
+## 分开做两种判断
+
+**编辑初筛**。先识别目标刊、文种、版本和作者意图。查官网最新范围、投稿要求、匿名、重复发表、必要声明与 AI 政策，留下链接和日期。对照最接近的工作和目标读者，说明贡献能否在摘要与正文看清。没有目标刊时给通用判断，列出待核事项，不虚构刊规。工具自带 JMLR、TMLR 入口，仅用作索引。其他刊同样应现场检索。未联网核过时明确标记。
+
+**审稿人复核**。用用户当前主张组织问题。核对最强普通基线、公平预算、真实数据来源与泄漏、失效和排除、统计单位、误差与重复、消融和替代解释。理论稿优先核假设和证明。对每一个关键质疑，给出能推翻该质疑的证据。优先检查已有分析，已有证据只支持窄结论时给出可成立的表述，勿以增加实验数量作为默认解决办法。已有 paper-redteam 专项结果可直接复用。
+
+**给作者决定**。先说“建议暂缓”“建议修改后复核”或“可进入完整投稿验收”。分别说明科学依据、目标刊匹配度及投稿材料状态。按影响排序写出最重要的 1 至 3 项，每项包含原文位置、证据、影响、最小修改和验收方法。用一个具体数字解释首要问题。区分作者尚未提供的材料和实际未做的工作。不要推算接收概率。
+
+完整投稿级判断沿用 [引文核验](citation-verification.md) 与已安装的 paper-review-atlas/references/acceptance-gates.md，复用已有证据，完成适用的 18 项检查。确定实际期刊与整套提交文件后，在 Atlas 技能目录用真实台账执行下例，每个拟上传文件分别传入。缺材料则交付已核查结论，正式就绪保持待核。只有对应版本的真实验收回执通过，才能报告已达作者确认阶段。
+
+~~~sh
+python3 scripts/acceptance_gate.py --root /project --ledger acceptance.json --publication --venue "verified venue" --submission-file manuscript.pdf --submission-file supplement.pdf
+~~~
+
+## 可核查的公开依据与已发表范例
+
+以下为初审参考，使用时复查目标刊现行原文。期刊正式要求优先于个人经验。作者自查与受邀审阅他人保密稿件有不同授权边界。
+
+- [JMLR 审稿指南](https://www.jmlr.org/reviewer-guide.html)关注技术正确性、贡献意义、已有工作、论证和实证支持。[作者指南](https://www.jmlr.org/author-info.html)用于筛查篇幅、完整性及已有发表版本等事项。
+- [TMLR 录用标准](https://www.jmlr.org/tmlr/acceptance-criteria.html)着重主张的证据质量和对特定读者的价值及表达。[编辑政策](https://www.jmlr.org/tmlr/editorial-policies.html)列出初筛情形。不要机械套用另一刊的创新门槛。
+- [TMLR 审稿指南](https://www.jmlr.org/tmlr/reviewer-guide.html)要求审稿人亲自阅读、判断和负责。[Springer Nature 关于同行评审使用 AI 的政策](https://www.springernature.com/gp/policies/editorial-policies/using-ai-in-peer-review)强调保密和独立。助手可按适用政策协助检查术语、证据及替代解释。不能声称掌握非公开审稿记录。
+- [Austin Tripp 的机器学习会议审稿经验](https://www.austintripp.ca/blog/2025-06-22-ml-conference-review-guide/)提供个人视角。可以追问即使提升幅度不明显，核心想法或可靠结果仍能带来什么认识。它不构成期刊硬性规则。
+
+为当前论文优先找同刊、同类型、同实验设计的已发表工作。核对正式版本和正文中有关段落，对照研究问题、控制条件、证据展示和结论范围。解释哪一项能借鉴，哪一项不可迁移。保留不利反例，不能用发表事实代替方法验证，也不模仿原句。
+
+- [Lost in the Middle，TACL 2024](https://aclanthology.org/2024.tacl-1.9.pdf) 第 2.1 节与图 1、2。用包含答案的文档和干扰文档说明任务，再检查改变关键证据位置后性能如何变化。可用于检查 RAG 稿件是否把位置、上下文长度与检索质量分开。不能直接把该实验曲线当成其他系统的预期效果。
+- [Estimating the Replication Probability of Significant Classification Benchmark Experiments，JMLR 2024](https://www.jmlr.org/papers/volume25/24-0158/24-0158.pdf) 摘要与引言。区分统计显著和复现实验得到相似结论的概率，说明具体比较设计。可借此核查多数据集与交叉验证下的独立单位，不应把文中模拟条件下的数字当作通用阈值。

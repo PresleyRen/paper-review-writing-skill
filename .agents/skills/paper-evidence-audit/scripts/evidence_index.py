@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 # Increment for incompatible changes to discovery, row filtering or labels.
-FORMAT = 2
+FORMAT = 5
 LIMIT = 24 * 1024 * 1024
 
 
