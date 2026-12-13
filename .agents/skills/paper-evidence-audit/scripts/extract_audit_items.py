@@ -23,8 +23,10 @@ FIELDS = ("source_path", "line", "column", "context", "raw_token", "kind", "stat
 
 # Keep the source spelling. No float conversion, unit conversion, or calculation.
 NUMBER_RE = re.compile(
-    r"(?<![\w.])"
-    r"[+\-\u2212]?"
+    # Chinese prose often has no space before a signed number. Keep ASCII
+    # identifiers and fractional/exponent suffixes from starting new tokens.
+    r"(?<![A-Za-z0-9_.])"
+    r"[+\-\u2212＋－]?"
     r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
     r"(?:[eE][+\-\u2212]?\d+)?"
     r"(?:[ \t]*\\?[%\uff05])?"

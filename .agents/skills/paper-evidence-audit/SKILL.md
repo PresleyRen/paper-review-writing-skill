@@ -30,6 +30,7 @@ description: "Audit academic manuscript claims, numbers, figures, and citations 
 无论是否使用该选项，都拒绝把输出写到任一输入或其文件别名。
 
 TSV 保留 source_path、line、column、context、raw_token、kind、status。
+中文紧邻数值时保留原始符号和位置，例如“变化−3.2%”。型号、范围或复杂公式仍须回到原文判断。
 所有候选项初始且固定为 unverified；同一数字在不同位置分别保留。
 context 是单行片段，行列编号从 1 开始。核查前回到完整原文，避免漏掉片段之外的条件。
 

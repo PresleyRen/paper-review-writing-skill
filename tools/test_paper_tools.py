@@ -138,6 +138,28 @@ class InstallationTests(unittest.TestCase):
             self.assertEqual(before, after)
             self.assertEqual(json.loads((target / "research/state.json").read_text()), {"my_existing_state": True})
 
+    def test_root_alias_keeps_child_link_checks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            target = base / "target"
+            target.mkdir()
+            alias = base / "alias"
+            try:
+                alias.symlink_to(target, target_is_directory=True)
+            except OSError as error:
+                self.skipTest(str(error))
+            self.assertFalse(install_project.plan_install(ROOT, alias)[1])
+            outside = base / "outside"
+            outside.mkdir()
+            (outside / "private").write_bytes(b"\xff")
+            (target / "AGENTS.md").symlink_to(outside / "private")
+            (target / "research").symlink_to(outside, target_is_directory=True)
+            actions, conflicts, _, _, original, _ = install_project.plan_install(ROOT, alias)
+            self.assertEqual(original, "")
+            self.assertTrue(any(x.startswith("AGENTS.md:") for x in conflicts))
+            self.assertTrue(any(x.startswith("research") for x in conflicts))
+            self.assertFalse(any(path.resolve().is_relative_to(outside.resolve()) for _, path in actions))
+
     def test_conflict_is_found_before_writing_any_file(self):
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary)

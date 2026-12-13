@@ -35,6 +35,7 @@ def sources(source, examples=False):
 
 
 def plan_install(source, destination, examples=False):
+    source, destination = source.resolve(), destination.resolve()
     if not destination.is_dir():
         raise ValueError("Target project must already exist")
     if source == destination:
@@ -59,11 +60,13 @@ def plan_install(source, destination, examples=False):
             actions.append((src, dest))
     agents = destination / "AGENTS.md"
     block = (source / "AGENTS.md").read_text(encoding="utf-8").strip()
-    original = agents.read_text(encoding="utf-8") if agents.is_file() else ""
+    original = ""
     if agents.is_symlink() or not agents.resolve().is_relative_to(destination):
         conflicts.append("AGENTS.md: symlink or path outside project")
     elif agents.exists() and not agents.is_file():
         conflicts.append("AGENTS.md is not a file")
+    elif agents.is_file():
+        original = agents.read_text(encoding="utf-8")
     if START in original or END in original:
         if original.count(START) != 1 or original.count(END) != 1:
             conflicts.append("AGENTS.md: malformed or duplicate workflow markers")

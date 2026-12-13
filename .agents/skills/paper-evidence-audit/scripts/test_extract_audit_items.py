@@ -30,6 +30,14 @@ class CandidateExtractionTests(unittest.TestCase):
             self.assertIn((value, "statistical_marker"), tokens)
         self.assertTrue(all(row["status"] == "unverified" for row in rows))
 
+    def test_chinese_adjacent_numbers_keep_sign_and_source_offsets(self):
+        text = "共128例，增长12.5%，变化−3.2%，值为1.2e-3，另有＋0.7％。BERT2 与 v1.3"
+        rows = audit.extract_text(text, "example.md")
+        self.assertEqual([r["raw_token"] for r in rows], ["128", "12.5%", "−3.2%", "1.2e-3", "＋0.7％"])
+        for row in rows:
+            self.assertEqual(row["column"], text.index(row["raw_token"]) + 1)
+            self.assertEqual(row["status"], "unverified")
+
     def test_repeated_values_retain_positions_and_context(self):
         rows = audit.extract_text("Baseline 12.\nProposed 12 and 12 tasks.", "/fixture/repeated.txt")
         values = [row for row in rows if row["raw_token"] == "12"]
