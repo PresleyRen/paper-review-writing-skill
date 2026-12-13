@@ -27,6 +27,11 @@ class Binding(unittest.TestCase):
     def links(self):
         return cl.audit(self.root, self.cfg)["paper_links"]
 
+    def test_large_seed_with_precise_measurements(self):
+        self.save("paper.tex", "Loss 0.1234567891.")
+        self.save("values.json", '{"seed":18446744073709551615,"loss":0.12345678914}')
+        self.assertEqual(self.links()[0]["links"][0]["pointer"], "/loss")
+
     def test_same_values(self):
         a, b, c, d = self.links()
         self.assertEqual(a["links"][0]["pointer"], "/Beta/hit")

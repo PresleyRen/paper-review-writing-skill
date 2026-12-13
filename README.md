@@ -66,6 +66,10 @@ cd paper-review-writing-skill
 
 `paper-harness` 是调度入口，单独复制它不会安装另外七个技能。下方安装器负责复制完整套件。此前参考的 anti-defensive-writing、Writing & Thinking with AI Assistance 和图片方法已按用途整合为规则；使用本套件无需另行安装这些方法来源。对应关系见 [技能指南的整合对照表](SKILL_GUIDE.md#3-之前的方法整合到哪里了)。
 
+## 从实验到论文
+
+[自动记录和跨项目查找](.agents/skills/paper-evidence-audit/references/auto-evidence.md)支持本地命令完成回执、Atlas 结果、旧项目的 JSON 和表格文件。论文核查先尝试只读定位，返回原句或表格位置、版本摘要和字段候选。审阅后再决定主张是否成立。
+
 ## 引文核验：写作准入 + 投稿前复核（2026-11-26）
 
 仍使用原有八个技能，不新增重叠入口。`paper-evidence-audit` 维护[统一引文核查协议](.agents/skills/paper-evidence-audit/references/citation-verification.md)，`paper-draft` 在新增或改变引文时执行准入，`paper-harness` 在投稿前逐引用复核。覆盖 DOI/版本/字段/发表状态、真实原文支持、必要的独立质疑、问题修复与当前版本记录。仅语法润色不触发全量联网审计。

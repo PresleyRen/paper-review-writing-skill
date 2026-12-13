@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 from collections import Counter, defaultdict
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 import hashlib
 import io
 import json
@@ -59,7 +59,7 @@ def leaves(obj, pointer="", names=()):
             yield pointer, names, x
 
 
-def fields(text, path, labels):
+def fields(text, path, labels, *, row_filter=None):
     ext = Path(path).suffix.lower()
     if ext == ".json":
         if labels:
@@ -75,6 +75,8 @@ def fields(text, path, labels):
             if len(values) != len(header):
                 raise ValueError(f"malformed row {i}")
             row = dict(zip(header, values))
+            if row_filter is not None and not row_filter(row):
+                continue
             names = tuple(row.pop(k) for k in labels)
             yield from leaves(row, f"/{i}", names)
     else:
@@ -192,11 +194,18 @@ def link(text, path, records, aliases, entities=None):
         key = unit, precision.as_tuple().exponent
         if key not in by_precision:
             lookup = defaultdict(list)
-            for x, run, ptr, names, required, raw in by_unit[unit]:
-                if unit == "number" and precision == 1 and x != x.to_integral_value():
-                    continue  # Do not turn arbitrary fractions into integer counts.
-                lookup[x.quantize(precision, rounding=ROUND_HALF_UP)].append(
-                    (run, ptr, names, required, raw))
+            # A large integer seed can share a file with a high-precision metric.
+            # Quantizing it to the paper's decimal places can exceed 28 digits.
+            with localcontext() as ctx:
+                ctx.prec = max(ctx.prec, 128)
+                for x, run, ptr, names, required, raw in by_unit[unit]:
+                    if unit == "number" and precision == 1 and x != x.to_integral_value():
+                        continue  # Do not turn arbitrary fractions into integer counts.
+                    try:
+                        rounded = x.quantize(precision, rounding=ROUND_HALF_UP)
+                    except InvalidOperation as exc:
+                        raise ValueError(f"unsupported numeric precision at {run} {ptr}") from exc
+                    lookup[rounded].append((run, ptr, names, required, raw))
             by_precision[key] = lookup
         if line not in contexts:
             # An adjacent plain prose line may supply a missing subject. Never join table rows.

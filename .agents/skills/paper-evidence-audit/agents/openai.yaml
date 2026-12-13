@@ -1,7 +1,7 @@
 interface:
   display_name: "证据与终稿核查"
-  short_description: "Link claims to runs and compare meaning across sentences"
-  default_prompt: "使用 $paper-evidence-audit 把主张对应到实验记录，核对跨句比较、数字、单位和引用。"
+  short_description: "Discover runs, link tables and audit cross-sentence claims"
+  default_prompt: "使用 $paper-evidence-audit 自动查找实验来源，把论文主张和表格对应到运行记录，核对跨句比较、数字、单位和引用。"
 
 policy:
   allow_implicit_invocation: true
