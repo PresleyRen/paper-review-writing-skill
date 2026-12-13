@@ -33,6 +33,7 @@ from evidence_context import (
     versions,
 )
 from evidence_index import FieldIndex
+from lineage import connect, context_score, recompute, trace_alternatives
 from table_schema import TableSchema, column_names, key as schema_key
 
 SYNONYMS = {
@@ -155,7 +156,14 @@ def occurrences(text, path, inherited=None):
                         re.I,
                     ):
                         unit = "percent"
-            if unit == "number" and idx and re.search(r"(?:×|\\times|\*)\s*100\b", caption):
+            if (
+                unit == "number"
+                and idx
+                and (
+                    re.search(r"(?:×|\\times|\*)\s*100\b(?!\.\d)", caption)
+                    or re.search(r"(?:×|\\times|\*)\s*100\s*[$)}]*$", header)
+                )
+            ):
                 unit = "scaled100"
             if (
                 unit == "number"
@@ -556,6 +564,7 @@ def match(text, path, rows, sources, inherited=None, owner=None):
                 point and not interval,
                 bool(denom and known),
                 len(aligned),
+                *context_score(loc, ptr, sources[origin], path),
                 "table" not in loc and len(companions) >= 2,
                 adjacent,
                 role_match(role, leaf.lower()),
@@ -601,6 +610,7 @@ def match(text, path, rows, sources, inherited=None, owner=None):
             )
         raw_count = len(ranked)
         ranked = group_links(ranked, sources)
+        trace_alternatives(ranked, sources)
         top = max((s for s, _ in ranked), default=(0, 0, 0))
         winners = [r for s, r in ranked if s == top]
         if len(winners) == 1 and len(ranked) > 1:
@@ -721,6 +731,7 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
             if len(discovered) != 1:
                 for source in meta.values():
                     source.pop("dimensions", None)
+                    source.pop("calculations", None)
                 return dict(
                     status="select_manuscript",
                     papers=discovered,
@@ -749,6 +760,8 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
         result["cache"] = cache.stats
     for origin, meta in sources.items():
         meta["identity"] = versions(origin, meta)
+    connect(sources)
+    result["arithmetic"] = recompute(records, sources)
     includes = table_fragments(root, papers)
     for name in dict.fromkeys([*papers, *includes]):
         if Path(name).suffix.lower() not in {".tex", ".md", ".txt"}:
@@ -776,6 +789,7 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
         result["manuscripts"][name] = doc
     for source in sources.values():
         source.pop("dimensions", None)
+        source.pop("calculations", None)
     return result
 
 

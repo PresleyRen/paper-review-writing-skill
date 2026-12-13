@@ -34,6 +34,8 @@ Read [agent-review-lenses.md](references/agent-review-lenses.md)
 for LLM/Agent-specific implementation and experimental questions.
 Select the relevant lenses; do not run every question against every paper.
 
+For a technical review or comparison with public reviews, read [calibration.md](references/calibration.md) before ranking concerns. Preserve the first independent assessment before opening any public discussion.
+
 ## Establish the claim chain
 
 Locate the main research question and the claims that support the contribution.

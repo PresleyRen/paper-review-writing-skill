@@ -11,6 +11,7 @@ import re
 import sys
 
 from auto_evidence import scan, scaled, words
+from scientific_claims import inventory, relevant_checks
 from claim_links import parse_token
 from evidence_sources import digest, local, read
 from table_schema import key, column_names
@@ -90,7 +91,11 @@ def judge(row, report):
         return "needs_interpretation", "字段单位和稿件单位不一致，不能直接对照。"
     if d["basis"] == "declared_pair" or report["issues"]:
         return "needs_interpretation", "检查推断的简称或扫描缺口后再判断。"
-    if row["status"] == "candidate" and row["links"][0]["pointer"] == d["pointer"]:
+    if (
+        row["status"] == "candidate"
+        and row["links"][0]["source"] == d["source"]
+        and row["links"][0]["pointer"] == d["pointer"]
+    ):
         return "consistent_value", "表中数值与选定记录按显示精度一致。仍需核对实验有效性。"
     if (
         not row["links"]
@@ -217,7 +222,26 @@ def assess(root, report, venue=None):
         for r in doc["links"]:
             verdict, reason = judge(r, report)
             rows.append(dict(r, verdict=verdict, reason=reason))
+        checks = relevant_checks(rows, report)
+        pending = any(c["status"] != "agrees" for c in checks)
+        provenance = []
+        for source in sorted({r["links"][0]["source"] for r in rows if r["status"] == "candidate"}):
+            for parent in report["sources"][source].get("lineage", {}).get("parents", []):
+                if parent["status"] != "unique":
+                    provenance.append(dict(source=source, **parent))
+        if pending or provenance:
+            for r in rows:
+                if r["verdict"] == "consistent_value" and r.get("links"):
+                    src = r["links"][0]["source"]
+                    if any(p["source"] == src for p in provenance) or any(
+                        c["status"] != "agrees" for c in relevant_checks([r], report)
+                    ):
+                        r.update(
+                            verdict="needs_interpretation",
+                            reason="字段值相符，仍需核对上游来源或聚合。",
+                        )
         claims = list(comparisons(lines, [x for x in rows if "table" in x]))
+        statements, coverage = inventory(lines, rows, claims)
         checked = {c["line"] for c in claims}
         prompts = [q for q in prompts if q["line"] not in checked]
         for i, line in enumerate(lines, 1):
@@ -239,6 +263,11 @@ def assess(root, report, venue=None):
                 k for k in ("paper_go", "advance", "decision.advance") if schema.get(k) is False
             ]
             failed = [k for k, v in schema.get("gates", {}).items() if not v]
+            failed += [
+                "gates." + k
+                for k, v in report["sources"][source].get("lineage", {}).get("gates", {}).items()
+                if not v
+            ]
             if stopped or failed:
                 gates.append(dict(source=source, stopped=stopped, failed=failed))
         conflicts = sum(
@@ -246,11 +275,17 @@ def assess(root, report, venue=None):
         )
         status = (
             "hold"
-            if holds or conflicts or any("paper_go" in g["stopped"] for g in gates)
+            if holds
+            or conflicts
+            or any(c["status"] == "disagrees" and c["basis"] == "declared" for c in checks)
+            or any("paper_go" in g["stopped"] for g in gates)
             else (
                 "review_required"
                 if (
                     not rows
+                    or pending
+                    or provenance
+                    or any(x["verdict"] != "supported_direction" for x in statements)
                     or prompts
                     or gates
                     or report["issues"]
@@ -271,6 +306,10 @@ def assess(root, report, venue=None):
             review_questions=prompts,
             counts=dict(Counter(r["verdict"] for r in rows + claims)),
             claims=claims,
+            statements=statements,
+            coverage=coverage,
+            checks=checks,
+            provenance_gaps=provenance,
             values=rows,
         )
     return dict(
@@ -283,6 +322,7 @@ def assess(root, report, venue=None):
         issues=report["issues"],
         roots=report["roots"],
         sources=report["sources"],
+        arithmetic=report.get("arithmetic", {}),
         scope="作者自查。仅核对可追溯数字及受限比较。未完成审稿、引用核验或正式投稿。",
     )
 
@@ -318,6 +358,26 @@ def show(result):
             out.append(
                 f"- {g['source']} 存在未通过的实验条件 {g['stopped']+g['failed']}，核对它限制的是哪条主张。负结果仍可如实报告。"
             )
+        out.append("### 关键句和复算")
+        out.append(
+            f"提取 {len(doc['statements'])} 句，仅作为复核入口。关联复算 {len(doc['checks'])} 项，待核上游记录 {len(doc['provenance_gaps'])} 项。"
+        )
+        for c in doc["checks"]:
+            if c["status"] != "agrees":
+                out.append(
+                    f"- {c['source']}#{c['target']} · {c['basis']} · {c['op']} · 记录 {c['stored']}，复算 {c.get('calculated',c.get('reason'))}。先确认公式与单位。"
+                )
+        priority = {
+            "contradicted_direction": 0,
+            "value_conflict": 0,
+            "evidence_gap": 1,
+            "unresolved_scope": 2,
+            "design_review": 3,
+        }
+        for item in sorted(
+            doc["statements"], key=lambda x: (priority.get(x["verdict"], 4), not x["tags"])
+        )[:5]:
+            out.append(f"- 第 {item['line']} 行 · {item['sentence'][:130]} · {item['actions'][0]}")
         out.append("### 审稿人视角的证据核对")
         for r in doc["claims"] + doc["values"]:
             d = r.get("definition") or next(iter(r.get("links", [])), {})

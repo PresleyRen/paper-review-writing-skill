@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 
 from claim_links import fields, leaves, unique
+from lineage import metadata, plans
 from table_schema import declarations, merge_protocol
 
 SKIP = {
@@ -50,7 +51,7 @@ RESULT_FILE = re.compile(
     re.I,
 )
 EXCLUDE = re.compile(
-    r"(?:^|[-_.])(?:env|password|secret|credential|auth|token|config|keys?|prediction[s]?|"
+    r"(?:^|[-_.])(?:env|password|secret|credential|auth|token|tokenizer|config|keys?|prediction[s]?|"
     r"manifest|receipt|protocol|environment|plan|attempt|freeze|registry|claims|issues|sources|state|"
     r"dataset|request|response|log|metadata|sample|events|examples?|fixture|debug|reviews?|monitor|self-check|checks?)(?:[-_.]|$)",
     re.I,
@@ -566,8 +567,14 @@ def parsed(raw, rel, allow_synthetic):
                 k: v for k, v in data.items() if RUNTIME.search(k) and isinstance(v, (int, Decimal))
             }
         data = eligible_tree(data, allow_synthetic)
+        meta["calculations"] = plans(data)
+        meta["lineage"] = metadata(data)
         duplicate_rows(data, meta)
-        entries = leaves(data)
+        entries = leaves(
+            {k: v for k, v in data.items() if k != "aggregations"}
+            if isinstance(data, dict)
+            else data
+        )
     else:
         entries = fields(
             raw.decode("utf-8-sig"),
@@ -658,7 +665,7 @@ def discover(root, allow_synthetic=False, *, papers=(), cache=None):
                             issues.append(f"{rel}: cache write skipped ({error})")
                 else:
                     declared, rows, partial = saved
-                for k in ("repeat_rows", "threshold_rows", "dimensions"):
+                for k in ("repeat_rows", "threshold_rows", "dimensions", "calculations", "lineage"):
                     if k in declared:
                         meta[k] = declared.pop(k)
                 schema = declared.pop("schema", {})
@@ -691,7 +698,9 @@ def discover(root, allow_synthetic=False, *, papers=(), cache=None):
                 issues.append(f"{rel}: per-file field limit reached")
             remaining = MAX_FIELDS - len(records)
             records.extend((rel, *r) for r in rows[:remaining])
-            if len(records) != start:
+            # A receipt may contain only input digests and a status. Keep it
+            # for provenance without adding any numeric matching candidates.
+            if len(records) != start or meta.get("lineage", {}).get("parent_hashes"):
                 sources[rel] = dict(meta, sha256=checksum, fields=len(records) - start)
             if len(records) >= MAX_FIELDS:
                 issues.append("field limit reached")
@@ -708,4 +717,44 @@ def discover(root, allow_synthetic=False, *, papers=(), cache=None):
         ) as exc:
             del records[start:]
             issues.append(f"{rel}: {exc}")
+    # Only inspect bounded result receipts beside an explicitly selected
+    # review. No fields from these otherwise excluded files enter ranking.
+    folders = {
+        Path(p).parent for p in papers if Path(p).parent in (Path("reviews"), Path("review"))
+    }
+    remaining = min(32, 1000 - len(files))
+    for folder in sorted(folders):
+        try:
+            with os.scandir(local(root, folder)) as entries:
+                for index, entry in enumerate(entries):
+                    if index >= 2000 or remaining <= 0:
+                        issues.append(f"{folder}: audit receipt limit reached")
+                        break
+                    if not re.fullmatch(
+                        r"(?:result|metrics)[-_]audit[\w.-]*\.json", entry.name, re.I
+                    ) or EXCLUDE.search(entry.name):
+                        continue
+                    rel = str(folder / entry.name)
+                    if rel in sources or entry.is_symlink():
+                        continue
+                    remaining -= 1
+                    try:
+                        raw = read(local(root, rel), min(MAX_TOTAL - size, 512 * 1024))
+                        size += len(raw)
+                        obj = decode(raw)
+                        if not isinstance(obj, dict) or not eligible(obj, allow_synthetic):
+                            continue
+                        meta = metadata(obj)
+                        if meta.get("parent_hashes"):
+                            sources[rel] = dict(
+                                origin="digest_only",
+                                execution="unknown",
+                                lineage=meta,
+                                sha256=digest(raw),
+                                fields=0,
+                            )
+                    except (OSError, ValueError, RecursionError) as exc:
+                        issues.append(f"{rel}: {exc}")
+        except OSError as exc:
+            issues.append(f"{folder}: {exc}")
     return manuscripts, sources, records, issues

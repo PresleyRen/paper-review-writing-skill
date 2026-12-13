@@ -526,6 +526,199 @@ Pine & 73.5 & 4.5 \\
             subprocess.run(cmd + ["--paper", "../outside.md"], capture_output=True).returncode, 2
         )
 
+    def test_lineage_and_ambiguous_copies(self):
+        self.put("main.md", "Accuracy 80%.")
+        source = self.put("runs/a/metrics.json", dict(correct=8, total=10))
+        sha = digest(source.read_bytes())
+        self.put("summary.json", dict(accuracy=0.8, source_sha256=sha, source_role="aggregate"))
+
+        def status():
+            report = scan(self.root)
+            parent = report["sources"]["p1:summary.json"]["lineage"]["parents"][0]
+            return parent["status"]
+
+        self.assertEqual(status(), "unique")
+        self.put("result-audit.json", dict(inputs={"metrics": sha}, status="PASS"))
+        receipt = scan(self.root)["sources"]["p1:result-audit.json"]
+        self.assertEqual(receipt["fields"], 0)
+        self.assertEqual(receipt["lineage"]["parents"][0]["status"], "unique")
+        self.put("runs/b/metrics.json", dict(correct=8, total=10))
+        self.assertEqual(status(), "multiple")
+        self.put("summary.json", dict(accuracy=0.8, source_sha256="0" * 64))
+        self.assertEqual(status(), "unresolved")
+        self.put("summary.json", dict(accuracy=0.8, source_sha256="short"))
+        self.assertEqual(status(), "invalid")
+
+    def test_bounded_calculations(self):
+        self.put("main.md", "Accuracy 80%.")
+        self.put(
+            "metrics.json",
+            dict(
+                accuracy=0.8,
+                correct=8,
+                total=10,
+                rate=0.3,
+                successes=5,
+                a=dict(mean=0.5, seed_scores=[1, None, 0]),
+                b=dict(mean=0.4, values=[0.5, 0.3]),
+                c=dict(mean=0, values=[1, 2], weights=[1, 2]),
+                d=dict(mean=0.5, values=[0, 1], weights=[0, 0]),
+                aggregations=[
+                    dict(
+                        target="/" + k + "/mean",
+                        inputs=["/" + k + "/values/0", "/" + k + "/values/1"],
+                        op="weighted_mean",
+                        weights=["/" + k + "/weights/0", "/" + k + "/weights/1"],
+                    )
+                    for k in "cd"
+                ],
+            ),
+        )
+        result = scan(self.root)["arithmetic"]["p1:metrics.json"]
+        self.assertEqual(
+            {k: v["status"] for k, v in result.items()},
+            {
+                "/accuracy": "agrees",
+                "/rate": "disagrees",
+                "/a/mean": "unavailable",
+                "/b/mean": "agrees",
+                "/c/mean": "disagrees",
+                "/d/mean": "unavailable",
+            },
+        )
+        self.assertEqual(result["/c/mean"]["basis"], "declared")
+
+    def test_declared_failure_blocks_claim_only_on_active_source(self):
+        obj = dict(Pine=dict(accuracy=0.9, correct=8, total=10), Oak=dict(accuracy=0.8))
+        paper = self.pair_table + "Pine had higher accuracy than Oak."
+        self.assertEqual(self.assess(paper, obj)["status"], "review_required")
+        obj["aggregations"] = [
+            dict(target="/Pine/accuracy", inputs=["/Pine/correct", "/Pine/total"], op="ratio")
+        ]
+        report = self.assess(paper, obj)
+        self.assertEqual(report["status"], "hold")
+        self.assertEqual(
+            report["documents"]["main.md"]["claims"][0]["verdict"], "needs_interpretation"
+        )
+        obj["Pine"]["correct"] = 9
+        obj["unrelated"] = dict(accuracy=0.7, correct=0, total=8)
+        self.assertEqual(self.assess(paper, obj)["status"], "local_checks_clear")
+        obj["gates"] = {"robustness": False}
+        self.assertEqual(self.assess(paper, obj)["status"], "review_required")
+
+    def test_multiple_operations(self):
+        from decimal import Decimal
+        from lineage import arithmetic
+
+        pair = list(map(Decimal, ["0.6", "0.5"]))
+        self.assertEqual(arithmetic("points", pair), 10)
+        self.assertEqual(arithmetic("relative_change", pair), Decimal("0.2"))
+        self.assertEqual(arithmetic("relative_reduction", pair), Decimal("-0.2"))
+        with self.assertRaises(ValueError):
+            arithmetic("ratio", [Decimal(1), Decimal(0)])
+        with self.assertRaises(ValueError):
+            arithmetic("custom", pair)
+
+    def test_claim_inventory(self):
+        paper = "---\nabstract: |\n  We do not claim this effect\n  generalizes to all datasets. Pine reached 90%.\n---\n## Conclusion\n这是首次证明因果机制。我们未能排除偏差。\n"
+        doc = self.assess(paper, self.measured)["documents"]["main.md"]
+        a, b, c, d = doc["statements"]
+        self.assertEqual((a["section"], a["line"], a["end_line"]), ("abstract", 3, 4))
+        self.assertIn("negative", a["tags"])
+        self.assertIn("generalization", a["tags"])
+        self.assertFalse(a["value_indices"])
+        self.assertEqual(doc["values"][b["value_indices"][0]]["raw"], "90%")
+        self.assertTrue({"theory", "mechanism", "novelty"} <= set(c["tags"]))
+        self.assertIn("negative", d["tags"])
+        self.assertNotEqual(b["verdict"], "supported_direction")
+
+    def test_latex_and_exclusions(self):
+        from scientific_claims import inventory
+
+        lines = [
+            "% We always win.",
+            r"\begin{abstract}We propose a model.",
+            r"\end{abstract}",
+            r"\section{Results}We did not win.",
+            "## References",
+            "We always win.",
+        ]
+        items, counts = inventory(lines, [], [])
+        self.assertEqual([x["section"] for x in items], ["abstract", "results"])
+        self.assertEqual(items[1]["tags"], ["negative", "comparison"])
+        self.assertIn("conclusion", counts["unseen_sections"])
+
+    def test_fold_scope(self):
+        self.put("main.md", "| Fold | Pine accuracy |\n|---|---|\n| dev | 80% |\n")
+        self.put(
+            "metrics.json",
+            dict(
+                folds={
+                    s: dict(arms={k: dict(accuracy=0.8) for k in ["Pine", "Oak"]})
+                    for s in ["dev", "final"]
+                }
+            ),
+        )
+        self.assertEqual(
+            self.doc()["links"][0]["links"][0]["pointer"], "/folds/dev/arms/Pine/accuracy"
+        )
+
+    def test_scale_only_the_labeled_column(self):
+        self.put(
+            "main.md", "| Method | Recall@5×100 | Bytes |\n|---|---|---|\n| Pine | 76.50 | 128 |"
+        )
+        self.put("metrics.json", dict(Pine=dict(recall=0.765, bytes=128)))
+        rows = self.doc()["links"]
+        self.assertEqual(
+            [(r["unit"], r["links"][0]["scale"]) for r in rows], [("scaled100", 100), ("number", 1)]
+        )
+
+    def test_panel_means_and_counts(self):
+        self.put("main.md", "Accuracy 60%.")
+        self.put(
+            "metrics.json",
+            dict(
+                macro=dict(Pine=dict(score=0.6)),
+                by_source={"a/b": dict(Pine=dict(score=0.5)), "c": dict(Pine=dict(score=0.7))},
+                counts=dict(
+                    n=10,
+                    accuracy=0.6,
+                    macro_f1=0.6,
+                    confusion_matrix=[[3, 1], [3, 3]],
+                    supported_recall=0.5,
+                    class_order=[0, 1],
+                ),
+                unknown=dict(confusion_matrix=[[0, 0], [1, 2]], macro_f1=0.4, supported_recall=0.5),
+                macro_test_score=dict(Pine=0.6),
+                datasets={"alpha": dict(test=dict(methods=dict(Pine=dict(score=0.5)))), "beta": {}},
+            ),
+        )
+        checks = scan(self.root)["arithmetic"]["p1:metrics.json"]
+        self.assertNotIn("/unknown/supported_recall", checks)
+        self.assertEqual(checks["/macro_test_score/Pine"]["status"], "unavailable")
+        for pointer in (
+            "/macro/Pine/score",
+            "/counts/n",
+            "/counts/accuracy",
+            "/counts/macro_f1",
+            "/counts/supported_recall",
+        ):
+            self.assertEqual(checks[pointer]["status"], "agrees")
+
+    def test_sibling_digest_only(self):
+        self.put("reviews/draft.md", "Score 77.")
+        raw = self.put("metrics.json", {"count": 45})
+        self.put(
+            "reviews/result-audit-v1.json", dict(inputs={"a": digest(raw.read_bytes())}, score=77)
+        )
+        d = scan(self.root, ["reviews/draft.md"])
+        self.assertEqual(
+            d["sources"]["p1:reviews/result-audit-v1.json"]["lineage"]["parents"][0]["status"],
+            "unique",
+        )
+        self.assertEqual(d["fields"], 1)
+        self.assertEqual(d["manuscripts"]["reviews/draft.md"]["links"][0]["status"], "unresolved")
+
 
 if __name__ == "__main__":
     unittest.main()

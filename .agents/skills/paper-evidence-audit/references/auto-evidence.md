@@ -61,3 +61,26 @@ python3 scripts/auto_evidence.py --root /project --cache-dir "$HOME/.cache/paper
 - 单列多个方法用 method_group 保留各自字段。组内数值不一致时不要只选碰巧一致的成员。独立审计与同次实验同路径、同值的记录可作为 corroborated_by 线索，核对重算过程后才判断是否独立。复杂分组、多层表头、跨运行的同名条件仍需核对。
 - 核对中文倍数说明只修饰哪些列。百分比字段优先读取已声明的 fraction、ratio、proportion 或 percent、pct。不能凭 0 到 1 的取值范围判断百分比。复合格和区间需分别核分母、点估计和端点。
 - 找到多种可能出处时，查看 excluded、competing_examples、run_id、pointer 及原稿的选择依据。超过范围的来源、无可读记录或无明确方法归属应标明缺口。表头规则对每个字段最多核对 4096 个候选记录，超出时回到普通数字搜索，不作独立定义核验。
+
+## 从字段回到上游和计算
+
+直接复用现有结果，作者不需要先写配置。表头的分折、方法、共享分母、计数和汇总范围帮助筛选结果。按列读取明确的 ×100 倍率。同值不会自动合并成同一次测量。
+
+- 查看 sources 下的 lineage。role_basis 区分 source_role 声明与路径推断。检查 parents 中的 SHA-256 与已扫描文件，唯一、多份、未定位和无效分别为 unique、multiple、unresolved 和 invalid。支持顶层 source_sha256、input_sha256、parent_sha256、derived_from_sha256 和全为摘要的 inputs 字典。不会按结果中任意路径读取文件。明确选中项目根部 review 或 reviews 下的稿件时，另查同目录的 result-audit 或 metrics-audit JSON 摘要，最多检查 2000 个目录项和 32 个小文件，每个至多 512 KiB。额外回执只用于溯源，不会加入数值候选。
+- 比较 related 中的相同字段。same_value_only 只说明末级字段名与原值相同。declared_input_hash 表示对方声明的输入摘要与当前文件唯一相符，尚未核实它实际使用的字段和代码。复算件不能凭名称或一致性获得独立证据的地位。手工检查查不到的上游，尤其是未索引的原始预测和样本。
+- 查看 arithmetic 中同一文件的运算与输入指针。程序尝试用完整数组复算均值、按计数复算比例、从二分类矩阵复算样本数、准确率和宏 F1，并在已知类别顺序时尝试按行是真值的约定计算召回率和误接受率。核查矩阵方向、零分母、缺失值和加权方式。数据集均值的等权平均只是一种待核实的假设。两个数据集的得分为 0.6 和 0.8 时，等权得 0.7，按各 100 和 300 个样本加权则得 0.75。
+- 检查 status 与 basis。agrees 只支持指定算式，disagrees 需查原公式、分母和单位，unavailable 说明缺少可用输入或不支持运算。缺少条目代表未复算。推断的算式不能单独触发确定性矛盾。每文件结构识别深度至多 8 层，每组最多 512 项，自动计划上限 1000 个，声明只取前 128 条。公式只使用已索引的有限数值。未指定精度时容差为 1e-12 乘以计算值绝对值与 1 的较大者。
+
+仅当现有结果已记录明确的特殊公式时，可以使用下列可选的 JSON 声明。不要为了让数字对上而反向选择公式。输入与目标均为本文件内的 JSON Pointer。不会运行字符串、脚本或研究代码。
+
+~~~json
+{
+  "a": 0.6, "b": 0.8, "na": 100, "nb": 300, "pooled": 0.75,
+  "aggregations": [
+    {"target": "/pooled", "op": "weighted_mean", "inputs": ["/a", "/b"],
+     "weights": ["/na", "/nb"], "places": 2}
+  ]
+}
+~~~
+
+常用运算有 sum、mean、weighted_mean、ratio、difference、points、relative_change 和 relative_reduction。双输入依次为新值和基准值，ratio 为前者除以后者，difference 为前者减后者，points 将两个比例之差乘 100，相对变化将差除以基准，相对下降量取相反数。places 为 0 至 15 的整数，按十进制四舍五入。显式声明冲突或输入不完整时回查记录，不把无法计算当作零。

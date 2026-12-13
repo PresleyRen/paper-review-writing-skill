@@ -47,3 +47,12 @@ python3 scripts/acceptance_gate.py --root /project --ledger acceptance.json --pu
 
 - [Lost in the Middle，TACL 2024](https://aclanthology.org/2024.tacl-1.9.pdf) 第 2.1 节与图 1、2。用包含答案的文档和干扰文档说明任务，再检查改变关键证据位置后性能如何变化。可用于检查 RAG 稿件是否把位置、上下文长度与检索质量分开。不能直接把该实验曲线当成其他系统的预期效果。
 - [Estimating the Replication Probability of Significant Classification Benchmark Experiments，JMLR 2024](https://www.jmlr.org/papers/volume25/24-0158/24-0158.pdf) 摘要与引言。区分统计显著和复现实验得到相似结论的概率，说明具体比较设计。可借此核查多数据集与交叉验证下的独立单位，不应把文中模拟条件下的数字当作通用阈值。
+
+## 逐句判断与缺口
+
+读 JSON 中的 documents，再回到原文。statements 保留候选句、起止行、起始列、章节、标签、需要的核查和指向 values 的零基索引。支持常见 Markdown、YAML 摘要和 TeX 段落。coverage 中的 unseen_sections 用于提醒补读，不证明章节缺失。标题误识别、缩写断句、多行公式、表格嵌套和正文引用的文献编号都可能影响提取。默认文本只预览五条候选，完整初审逐条检查关键原句，包括程序没提取的结论。
+
+1. 先找会改变摘要和贡献的结论。保留否定、探索性、限制和反例。用 tags 选择核查问题。理论命题回查证明，机制主张回查干预或消融，显著性回查统计单位与不确定性。用最强的替代解释测试结论。
+2. 看 evidence 和 value_indices。区分设计待审 design_review、缺少证据 evidence_gap、范围未明 unresolved_scope、只核实数字 values_only 以及受限比较的方向结论。定位不到时先排除年份和章节编号。高低关系成立不能证明比较公平。
+3. 看 checks 中与候选关联的聚合和上游计算，查看 provenance_gaps 中尚未核实的输入。算术通过不能证明使用了正确样本。明确声明的公式与记录矛盾时先暂停，推断的统计定义不符时先核对定义。审查同时读取顶层 gates 和 decision.gates，保留失败条件对应的具体研究范围。
+4. 用一段话告诉作者“目前能说什么、证据在哪、哪件事会改变结论、先查什么”。没有决定性依据时明确保留判断。对照公开评审时，先保存独立意见，之后按 paper-redteam 的公开评审对照流程逐项比较并检查作者回复。

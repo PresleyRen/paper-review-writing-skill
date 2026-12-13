@@ -70,6 +70,8 @@ cd paper-review-writing-skill
 
 直接说“检查这篇稿子里的核心结论，从编辑和审稿人角度告诉我能否投稿”。[作者初审流程](.agents/skills/paper-evidence-audit/references/author-review.md)说明如何利用项目现有配置和结果定位证据，核对比较方向，并用公开审稿指南与已发表论文解释修改优先级。完整验收交给 Paper Review Atlas。
 
+初审会列出摘要、引言、结果和结论中的候选句，按现有实验记录追查来源、重算部分统计量并标记核查缺口。想与真实审稿意见对照时，使用[公开评审对照流程](.agents/skills/paper-redteam/references/calibration.md)，先保存独立意见，再核对评审、回复和修订版本。
+
 ## 从实验到论文
 
 [自动记录和跨项目查找](.agents/skills/paper-evidence-audit/references/auto-evidence.md)支持本地命令完成回执、Atlas 结果、旧项目的 JSON 和表格文件。论文核查先尝试只读定位，返回原句或表格位置、版本摘要和字段候选。工具结合分母、统计口径、相邻句和运行版本区分同值结果，归组副本并保留原始定位。大型项目可选用本地字段缓存。审阅后再决定主张是否成立。
