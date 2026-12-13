@@ -29,6 +29,8 @@ description: "Audit academic manuscript claims, numbers, figures, and citations 
 默认拒绝覆盖已有输出；有意更新报告时才使用 --overwrite。
 无论是否使用该选项，都拒绝把输出写到任一输入或其文件别名。
 
+TeX 转换稿中，`\ensuremath{-}2.4` 连同负号作为一个原文片段保留。`{[}9{]}` 作为 `citation_number` 定位，按出现次数保留，先查它是否真是引文，再核对渲染编号与书目。不要把数字直接拼成引用键。普通方括号也可能是置信区间，未自动作为引用处理。
+
 TSV 保留 source_path、line、column、context、raw_token、kind、status。
 中文紧邻数值时保留原始符号和位置，例如“变化−3.2%”。型号、范围或复杂公式仍须回到原文判断。
 所有候选项初始且固定为 unverified；同一数字在不同位置分别保留。

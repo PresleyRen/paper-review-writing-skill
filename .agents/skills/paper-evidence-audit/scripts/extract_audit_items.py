@@ -26,7 +26,7 @@ NUMBER_RE = re.compile(
     # Chinese prose often has no space before a signed number. Keep ASCII
     # identifiers and fractional/exponent suffixes from starting new tokens.
     r"(?<![A-Za-z0-9_.])"
-    r"[+\-\u2212＋－]?"
+    r"(?:[+\-\u2212＋－]|\\ensuremath\{[+\-−]\}[ \t]*)?"
     r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
     r"(?:[eE][+\-\u2212]?\d+)?"
     r"(?:[ \t]*\\?[%\uff05])?"
@@ -39,6 +39,9 @@ CITE_COMMAND_RE = re.compile(
     r"|[Aa]utocite[a-zA-Z]*|[Nn]ocite|[Ff]ootcite[a-zA-Z]*|[Ss]martcite)"
     r"\*?(?:[ \t]*\[[^\]\r\n]*\])*[ \t]*\{(?P<keys>[^{}\r\n]+)\}"
 )
+# Pandoc's literal TeX brackets are common in converted numbered bibliographies.
+# Preserve the displayed reference number, without assuming a specific bibitem key.
+TEX_NUMBERED_REF = re.compile(r"\{\[\}(?P<number>[1-9][0-9]*)\{\]\}")
 PANDOC_CITE_RE = re.compile(
     r"(?<![\w@.])@(?P<key>[A-Za-z_](?:[\w:./+\-]*[\w/+\-])?)"
 )
@@ -67,6 +70,7 @@ def extract_text(text: str, source_path: str, context_chars: int = 240) -> list[
     if context_chars < 1:
         raise ValueError("context_chars must be positive")
     rows = []
+    is_tex = Path(source_path).suffix.lower() == ".tex"
     for line_number, line in enumerate(text.splitlines(), 1):
         candidates: list[tuple[int, int, str]] = []
         citation_spans: list[tuple[int, int]] = []
@@ -78,7 +82,15 @@ def extract_text(text: str, source_path: str, context_chars: int = 240) -> list[
                 start, end = base + key.start(), base + key.end()
                 candidates.append((start, end, "citation_key"))
                 citation_spans.append((start, end))
+        if is_tex:
+            for citation in TEX_NUMBERED_REF.finditer(line):
+                start, end = citation.span("number")
+                if not _overlaps(start, end, citation_spans):
+                    candidates.append((start, end, "citation_number"))
+                    citation_spans.append((start, end))
         for citation in PANDOC_CITE_RE.finditer(line):
+            if is_tex and citation.start() and line[citation.start() - 1] == "\\":
+                continue
             start, end = citation.span("key")
             if not _overlaps(start, end, citation_spans):
                 candidates.append((start, end, "citation_key"))

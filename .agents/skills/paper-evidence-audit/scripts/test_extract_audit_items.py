@@ -38,6 +38,18 @@ class CandidateExtractionTests(unittest.TestCase):
             self.assertEqual(row["column"], text.index(row["raw_token"]) + 1)
             self.assertEqual(row["status"], "unverified")
 
+    def test_typeset_signs_and_numbered_references(self):
+        source = r"CI \ensuremath{-}2.40 to \ensuremath{+} 4.1\%. {[}9{]} and {[}9{]}. \let\@date\@empty"
+        rows = audit.extract_text(source, "paper.tex")
+        self.assertEqual([(r["raw_token"], r["kind"]) for r in rows], [
+            ("CI", "statistical_marker"), (r"\ensuremath{-}2.40", "number"), (r"\ensuremath{+} 4.1\%", "percentage"),
+            ("9", "citation_number"), ("9", "citation_number")])
+        for r in rows:
+            self.assertTrue(source.startswith(r["raw_token"], r["column"] - 1))
+        self.assertNotEqual(rows[-1]["column"], rows[-2]["column"])
+        self.assertEqual(audit.extract_text("{[}9{]}", "input.txt")[0]["kind"], "number")
+        self.assertEqual(audit.extract_text("interval [2,3]", "input.tex")[0]["kind"], "number")
+
     def test_repeated_values_retain_positions_and_context(self):
         rows = audit.extract_text("Baseline 12.\nProposed 12 and 12 tasks.", "/fixture/repeated.txt")
         values = [row for row in rows if row["raw_token"] == "12"]

@@ -70,6 +70,16 @@ report that link; do not silently fill it with a plausible assumption.
 Check sign, decimal point, scientific exponent, unit, denominator, and rounding.
 Distinguish percentages, percentage points, ratios, counts, and normalized scores.
 For rates, identify both the numerator and eligible denominator.
+Bind them and the comparator to the same split, scoring rule, run ID and artifact
+version. A matching numerator can occur in two different cohorts. If an independent
+receipt supplies a hash, check it before reusing a match. Retain the mismatch
+even when the displayed values coincide.
+
+Reuse existing checks for the same artifact version and claim. When available,
+use Agent Research Atlas for stored values at JSON pointers and Paper Review Atlas
+for aggregates recomputed from rows. Record which operation actually ran. A stored
+total and a fresh sum answer different questions. Return to the manuscript once
+to interpret the result against the sentence and its scope.
 Check whether the same tasks failed, were retried, or were excluded across methods.
 Distinguish task-level, run-level, and sample-level averages.
 Keep micro, macro, weighted, and per-category averages separate.
