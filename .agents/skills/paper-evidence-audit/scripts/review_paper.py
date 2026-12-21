@@ -14,6 +14,7 @@ from auto_evidence import scan, scaled, words
 from scientific_claims import inventory, relevant_checks
 from claim_links import parse_token
 from evidence_sources import digest, local, read
+from manuscript_checks import cross_section, front_matter, paired_scores
 from table_schema import key, column_names
 
 VENUES = {
@@ -184,12 +185,17 @@ def assess(root, report, venue=None):
             "最终渲染与投稿附件",
         ],
     )
+    paired = paired_scores(root, report["sources"])
     docs = {}
     for name, doc in report["manuscripts"].items():
         raw = read(local(root, name))
         if digest(raw) != doc["sha256"]:
             raise ValueError("manuscript changed while reviewing")
         lines = raw.decode("utf-8-sig").splitlines()
+        discrepancies = cross_section(lines)
+        format_check = front_matter(lines, venue)
+        if format_check:
+            editor.update({k: format_check[k] for k in ("guide", "focus", "scope")})
         sections = {}
         for n, txt in enumerate(lines, 1):
             title = re.match(
@@ -283,6 +289,9 @@ def assess(root, report, venue=None):
                 "review_required"
                 if (
                     not rows
+                    or paired
+                    or discrepancies
+                    or format_check
                     or pending
                     or provenance
                     or any(x["verdict"] != "supported_direction" for x in statements)
@@ -303,6 +312,8 @@ def assess(root, report, venue=None):
             holds=holds,
             gates=gates,
             section_hints=sections,
+            cross_section=discrepancies,
+            venue_checks=format_check,
             review_questions=prompts,
             counts=dict(Counter(r["verdict"] for r in rows + claims)),
             claims=claims,
@@ -319,6 +330,7 @@ def assess(root, report, venue=None):
         ),
         editor=editor,
         documents=docs,
+        paired_scores=paired,
         issues=report["issues"],
         roots=report["roots"],
         sources=report["sources"],
@@ -345,8 +357,20 @@ def show(result):
     ]
     if result["editor"]["guide"]:
         out.append(result["editor"]["guide"])
+    if result.get("paired_scores"):
+        out.append("逐任务配对复算，按文件名排序。需核对方法、版本与统计对象 " +
+                   json.dumps(result["paired_scores"], ensure_ascii=False))
     for name, doc in result["documents"].items():
         out.extend(["## " + name, label[doc["status"]]])
+        profile = doc.get("venue_checks")
+        if profile:
+            out.append(f"范围 {profile['scope']} · 离线参考 {profile['checked']}，须复核当期指南和文种。")
+            for key, title in (("abstract_words", "摘要估计词数"), ("keywords", "关键词数")):
+                item = profile[key]
+                out.append(f"- {title} {item['value']} · 参考范围 {item['bounds']} · {item['status']}")
+        for pair in doc.get("cross_section", []):
+            out.append(f"- 跨节核查 {pair['unit']} L{pair['line']} {pair['value']} / "
+                       f"L{pair['other_line']} {pair['other_value']}。核对统计范围和版本，差异未判错。")
         if doc["section_hints"]:
             out.append(
                 "可从这些标题开始检查（只定位，尚未评价内容） "

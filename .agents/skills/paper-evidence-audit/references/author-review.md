@@ -56,3 +56,10 @@ python3 scripts/acceptance_gate.py --root /project --ledger acceptance.json --pu
 2. 看 evidence 和 value_indices。区分设计待审 design_review、缺少证据 evidence_gap、范围未明 unresolved_scope、只核实数字 values_only 以及受限比较的方向结论。定位不到时先排除年份和章节编号。高低关系成立不能证明比较公平。
 3. 看 checks 中与候选关联的聚合和上游计算，查看 provenance_gaps 中尚未核实的输入。算术通过不能证明使用了正确样本。明确声明的公式与记录矛盾时先暂停，推断的统计定义不符时先核对定义。审查同时读取顶层 gates 和 decision.gates，保留失败条件对应的具体研究范围。
 4. 用一段话告诉作者“目前能说什么、证据在哪、哪件事会改变结论、先查什么”。没有决定性依据时明确保留判断。对照公开评审时，先保存独立意见，之后按 paper-redteam 的公开评审对照流程逐项比较并检查作者回复。
+
+## 长稿、逐任务结果与期刊适配
+
+- 在同一文件中，cross_section 从摘要、结论、附录等位置与正文对照有限的英文计数单位。成组分数须有共同锚点。逐条打开两处行号，先确认人群、版本、时间和统计单位。check_scope 只要求核查，未提示的定性主张、跨文件引用和不同写法仍须人工对读。
+- 同目录同前缀的 test 与 dev、cal、calibration 或 validation JSON 也可作为候选。最小值、最大值和选定变量等列名只辅助同一行已有其他数值支持的匹配。若方法或版本同值，核对行键和来源，禁止选第一项交差。
+- 主项目恰有两组可识别的逐任务计分结果时，paired_scores 按文件名排序，对齐 per_task 中唯一的 task_id 与二值 TaskSuccess 或 success。RecoverySuccess 完整时还会比较恢复集合和新增成功集合。先核对方法顺序、版本、完整性、样本与分母，再回到原句判断。脚本不推断因果、不将配对结果自动绑定到正文。
+- --venue 指定 Applied Intelligence 或 Computing 时，venue_checks 给出官网链接及简单 TeX 摘要和关键词的离线范围提示。复杂宏、其他文种与格式需另核。policy_verified 保持为假。用最新作者指南确认要求，另从期刊范围说明读者需要哪些证据。

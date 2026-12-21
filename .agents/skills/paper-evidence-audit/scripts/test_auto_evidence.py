@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from auto_evidence import scan
+from manuscript_checks import cross_section, front_matter, paired_scores
 from relations import frames
 from evidence_sources import digest
 
@@ -26,6 +27,70 @@ class LocalDiscovery(unittest.TestCase):
 
     def doc(self, **kw):
         return next(iter(scan(self.root, **kw)["manuscripts"].values()))
+
+    def test_distinguish_counts_and_populations(self):
+        lines = ["# Abstract", "With 45% coverage, 82 patients", "# Design",
+                 "81 patients from 9 families", "# Conclusion", "81 patients"]
+        q, = cross_section(lines)
+        self.assertEqual((q["line"], q["other_line"], q["status"]), (2, 4, "check_scope"))
+        lines[1] = "81 patients and 12 report families"
+        self.assertEqual(cross_section(lines), [])
+        lines[5] = "80 patients"
+        self.assertEqual(cross_section(lines)[0]["line"], 6)
+
+    def test_anchor_needed_for_ratio_comparison(self):
+        lines = [r"\begin{abstract}", "3/7 and 3/9", r"\end{abstract}", r"\section{Tests}",
+                 "3/9 and 3/7 % 5/8"]
+        self.assertEqual(cross_section(lines), [])
+        lines[4] = "3/8 and 3/9"
+        q, = cross_section(lines)
+        self.assertEqual((q["value"], q["other_value"]), (("3", "7"), ("3", "8")))
+        lines[4] = "3/8"
+        self.assertEqual(cross_section(lines), [])
+
+    def test_venue_checks_are_offline(self):
+        lines = [r"\begin{abstract}", "term " * 150, r"\end{abstract}", r"\keywords{A \and B \and C \and D}"]
+        self.assertEqual(front_matter(lines, "Other"), {})
+        for venue in ("Computing", "Applied Intelligence"):
+            profile = front_matter(lines, venue)
+            self.assertFalse(profile["policy_verified"])
+            for key in ("abstract_words", "keywords"):
+                self.assertEqual(profile[key]["status"], "within_range")
+                self.assertEqual(front_matter([], venue)[key]["status"], "unparsed")
+                short = front_matter([r"\begin{abstract}Hi\end{abstract}", r"\keywords{A}"], venue)
+                self.assertEqual(short[key]["status"], "check_range")
+
+    def test_paired_membership_and_integrity(self):
+        panels = {}
+        def put(name, rows):
+            path = self.put(name, dict(per_task=rows))
+            panels["p1:" + name] = dict(sha256=digest(path.read_bytes()))
+        a = dict(task_id="x", success=1, RecoverySuccess=0)
+        b = dict(task_id="y", success=0, RecoverySuccess=1)
+        put("a_scores.json", [a, b])
+        put("b_scores.json", [dict(b, success=1, RecoverySuccess=0), dict(a, success=0, RecoverySuccess=1)])
+        p = paired_scores(self.root, panels)
+        self.assertEqual((p["both"], p["first_only"], p["second_only"]), (0, 1, 1))
+        self.assertFalse(p["second_recovery"]["same_members_as_gain"])
+        for rows, reason in (([a], "unmatched_tasks"), ([a, a], "ambiguous_rows"),
+                             ([a, dict(b, TaskSuccess=1)], "ambiguous_rows"),
+                             ([a, dict(b, status="failed")], "incomplete_panel")):
+            put("b_scores.json", rows)
+            self.assertEqual(paired_scores(self.root, panels)["status"], reason)
+        self.put("b_scores.json", {})
+        with self.assertRaises(ValueError):
+            paired_scores(self.root, panels)
+
+    def test_split_exports_with_qualified_columns(self):
+        self.put("main.md", "|Model|Size|Cost|最小距离 D|选定 D|\n|---|---|---|---|---|\n|Elm|32|71|0.327|0.327|\n")
+        self.put("elm_test.json", dict(size=32, cost=71, minimum_distance=0.327, D=0.327))
+        self.assertEqual(self.doc()["links"][-1]["status"], "unresolved")
+        self.put("elm_dev.json", dict(cost=44))
+        items = self.doc()["links"][-2:]
+        self.assertEqual([x["links"][0]["pointer"] for x in items], ["/minimum_distance", "/D"])
+        self.assertTrue(all(x["status"] == "candidate" for x in items))
+        self.put("elm_dev.json", dict(size=32, cost=71, minimum_distance=0.327, D=0.327))
+        self.assertEqual(self.doc()["links"][-1]["status"], "ambiguous")
 
     def test_cells_and_ledger(self):
         self.put(

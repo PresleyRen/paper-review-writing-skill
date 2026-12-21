@@ -228,6 +228,15 @@ def ledger_links(root, papers, issues):
     return result
 
 
+def split_result(name, names):
+    """Paired evaluation exports beside a report, outside conventional run folders."""
+    m = re.fullmatch(r"(.+?)([-_])(test|cal|calibration|validation|dev)\.json", name, re.I)
+    if not m:
+        return False
+    peers = ("cal", "calibration", "validation", "dev") if m[3].lower() == "test" else ("test",)
+    return any(m[1] + m[2] + split + ".json" in names for split in peers)
+
+
 def inventory(root):
     cfg, issues = layout(root)
     preferred = [Path(p).parts for p in cfg.get("evidence_roots", [])]
@@ -263,6 +272,11 @@ def inventory(root):
         output = any(RESULT_DIR.match(d) for d in parts) or any(
             parts[: len(prefix)] == prefix for prefix in preferred
         )
+        siblings = {
+            n.casefold()
+            for n in names
+            if n.lower().endswith(".json") and not n.startswith(".") and not (folder / n).is_symlink()
+        }
         for name in sorted(names):
             if name.startswith(".") or (folder / name).is_symlink():
                 continue
@@ -298,6 +312,7 @@ def inventory(root):
                 output
                 or RESULT_FILE.search(name)
                 or rel in explicit
+                or split_result(name.casefold(), siblings)
                 or re.search(r"(?:^|[-_])(?:audit|census)[-_].*\.json$", name, re.I)
             ):
                 priority = (

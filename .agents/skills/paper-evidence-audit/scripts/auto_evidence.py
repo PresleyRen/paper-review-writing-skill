@@ -249,6 +249,24 @@ def scaled(x, unit, names, declared=""):
             yield x * 100, 100
 
 
+def qualified_column(header, leaf):
+    """Weak tie breaker only for corroborated table rows, never a declaration."""
+    selected = re.fullmatch(r"(?:选定|所选|selected)\s+([a-z][a-z0-9_]*)", header.strip(), re.I)
+    if selected:
+        return schema_key(leaf) == schema_key(selected[1])
+    bound = re.fullmatch(
+        r"(最小|最大|minimum|maximum)\s*(重叠|距离|误差|成本|overlap|distance|error|cost)"
+        r"(?:\s+[A-Z])?", header.strip(), re.I
+    )
+    if not bound:
+        return False
+    prefix = "minimum" if bound[1].casefold() in ("最小", "minimum") else "maximum"
+    noun = {"重叠": "overlap", "距离": "distance", "误差": "error", "成本": "cost"}.get(
+        bound[2], bound[2].casefold()
+    )
+    return schema_key(leaf) in {prefix + noun, prefix[:3] + noun}
+
+
 def match(text, path, rows, sources, inherited=None, owner=None):
     # A checksum ties a source to an index. Give it precedence only for that paper.
     selected = selected_sources(text, path)
@@ -572,6 +590,7 @@ def match(text, path, rows, sources, inherited=None, owner=None):
                 row_support,
                 named_scope,
                 schema_key(leaf) in field_names,
+                row_support and qualified_column(focus_text, leaf),
                 len(condition_terms & tags),
                 main_summary,
                 summary,
