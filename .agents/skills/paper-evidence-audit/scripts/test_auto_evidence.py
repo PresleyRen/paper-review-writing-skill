@@ -440,6 +440,17 @@ Pine & 73.5 & 4.5 \\
             self.assertFalse(item["trace"]["measurements"])
             self.assertTrue(item["trace"]["weak_leads"])
 
+    def test_percentage_point_suffix_before_cjk(self):
+        self.put("main.md", "目标+7pp尚未实现。")
+        self.put("metrics.json", dict(batch_count=7))
+        row, = self.doc()["links"]
+        self.assertEqual((row["unit"], row["status"]), ("pp", "unresolved"))
+        self.put("metrics.json", dict(batch_count=7, gain=0.07))
+        row, = self.doc()["links"]
+        self.assertEqual(row["links"][0]["pointer"], "/gain")
+        self.put("main.md", "Observed 7ppm.")
+        self.assertEqual(self.doc()["links"][0]["unit"], "number")
+
     def test_equal_fraction_requires_two_fields(self):
         for sep in ("/", "／"):
             self.put("main.md", f"## Results\nThe rate was 11{sep}11.")

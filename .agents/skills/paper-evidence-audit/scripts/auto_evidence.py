@@ -550,6 +550,13 @@ def match(text, path, rows, sources, inherited=None, owner=None):
                 discarded["scope"] += 1
                 continue
             known = denominators.get((origin, parent))
+            if unit == "pp" and re.search(
+                r"(?:^|_)(?:n|count|counts|total|size|steps|epochs|seed|id|denominator|numerator|trials|samples|seconds|bytes)$",
+                leaf,
+                re.I,
+            ):
+                discarded["count_as_change"] += 1
+                continue
             if unit == "percent" and leaf.lower() in {
                 "successes",
                 "count",

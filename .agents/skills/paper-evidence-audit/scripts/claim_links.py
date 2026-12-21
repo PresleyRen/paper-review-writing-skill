@@ -131,7 +131,7 @@ def parse_token(token, suffix):
     unit = "number"
     if token.endswith(("%", "％")) or re.match(r"\s*percent\b", suffix, re.I):
         unit = "percent"
-    if re.match(r"\s*(?:percentage points?\b|pp\b|个百分点)", suffix, re.I):
+    if re.match(r"\s*(?:percentage points?(?![A-Za-z0-9_])|pp(?![A-Za-z0-9_])|个百分点)", suffix, re.I):
         unit = "pp"
     literal = re.sub(r"\\ensuremath\{(.)\}", r"\1", token)
     literal = literal.translate(str.maketrans("−－＋", "--+", ",%％\\ \t"))
