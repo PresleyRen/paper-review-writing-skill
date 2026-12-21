@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Read-only author-side editorial triage and narrowly scoped evidence decisions."""
+
 from __future__ import annotations
 
 import argparse
@@ -11,6 +12,8 @@ import re
 import sys
 
 from auto_evidence import scan, scaled, words
+from journal_examples import compare_examples
+from claim_trace import semantic_checks, trace
 from scientific_claims import inventory, relevant_checks
 from claim_links import parse_token
 from evidence_sources import digest, local, read
@@ -32,7 +35,7 @@ HOLD = re.compile(
     re.I,
 )
 PLACEHOLDER = re.compile(
-    r"\b(?:TODO|TBD|FIXME)\b|\[(?:CITATION|RESULT|DETAIL) NEEDED\]|\\(?:todo|fixme)\b|\?\?(?!\?)",
+    r"\[TBD_[A-Z0-9_]+\]|\b(?:TODO|TBD|FIXME)\b|\[(?:CITATION|RESULT|DETAIL) NEEDED\]|\\(?:todo|fixme)\b|\?\?(?!\?)",
     re.I,
 )
 RISKS = [
@@ -97,14 +100,20 @@ def judge(row, report):
         and row["links"][0]["source"] == d["source"]
         and row["links"][0]["pointer"] == d["pointer"]
     ):
-        return "consistent_value", "表中数值与选定记录按显示精度一致。仍需核对实验有效性。"
+        return (
+            "consistent_value",
+            "表中数值与选定记录按显示精度一致。仍需核对实验有效性。",
+        )
     if (
         not row["links"]
         and possible
         and not re.search(r"[/±(（]", row.get("cell_text", ""))
         and (unit == "number" or row["unit"] == unit)
     ):
-        return "value_conflict", "按行名和列名查得的字段与显示值冲突，核查版本、单位和舍入。"
+        return (
+            "value_conflict",
+            "按行名和列名查得的字段与显示值冲突，核查版本、单位和舍入。",
+        )
     return "needs_interpretation", "检查该单元格中每个数字的含义。"
 
 
@@ -168,7 +177,7 @@ def comparisons(lines, table):
         )
 
 
-def assess(root, report, venue=None):
+def assess(root, report, venue=None, article_type=None, library=None):
     if not report.get("manuscripts"):
         return dict(status="select_manuscript", papers=report.get("papers", []))
     slug = (venue or "").strip().casefold()
@@ -192,6 +201,7 @@ def assess(root, report, venue=None):
         if digest(raw) != doc["sha256"]:
             raise ValueError("manuscript changed while reviewing")
         lines = raw.decode("utf-8-sig").splitlines()
+        examples = compare_examples(lines, venue, article_type, library)
         discrepancies = cross_section(lines)
         format_check = front_matter(lines, venue)
         if format_check:
@@ -219,7 +229,11 @@ def assess(root, report, venue=None):
         for i, line in enumerate(lines, 1):
             if HOLD.search(line) or PLACEHOLDER.search(line):
                 holds.append(
-                    dict(line=i, text=line[:220], action="检查暂停声明或待补项，确认解除条件。")
+                    dict(
+                        line=i,
+                        text=line[:220],
+                        action="检查暂停声明或待补项，确认解除条件。",
+                    )
                 )
             for pattern, action in RISKS:
                 hit = re.search(pattern, line, re.I)
@@ -248,6 +262,8 @@ def assess(root, report, venue=None):
                         )
         claims = list(comparisons(lines, [x for x in rows if "table" in x]))
         statements, coverage = inventory(lines, rows, claims)
+        semantic = semantic_checks(statements)
+        traced = trace(statements, rows, report)
         checked = {c["line"] for c in claims}
         prompts = [q for q in prompts if q["line"] not in checked]
         for i, line in enumerate(lines, 1):
@@ -290,7 +306,9 @@ def assess(root, report, venue=None):
                 if (
                     not rows
                     or paired
+                    or semantic
                     or discrepancies
+                    or examples
                     or format_check
                     or pending
                     or provenance
@@ -313,6 +331,9 @@ def assess(root, report, venue=None):
             gates=gates,
             section_hints=sections,
             cross_section=discrepancies,
+            semantic_checks=semantic,
+            trace_summary=traced,
+            journal_examples=examples,
             venue_checks=format_check,
             review_questions=prompts,
             counts=dict(Counter(r["verdict"] for r in rows + claims)),
@@ -358,29 +379,69 @@ def show(result):
     if result["editor"]["guide"]:
         out.append(result["editor"]["guide"])
     if result.get("paired_scores"):
-        out.append("逐任务配对复算，按文件名排序。需核对方法、版本与统计对象 " +
-                   json.dumps(result["paired_scores"], ensure_ascii=False))
+        out.append(
+            "逐任务配对复算，按文件名排序。需核对方法、版本与统计对象 "
+            + json.dumps(result["paired_scores"], ensure_ascii=False)
+        )
     for name, doc in result["documents"].items():
         out.extend(["## " + name, label[doc["status"]]])
+        examples = doc.get("journal_examples")
+        if examples:
+            out.append(f"同刊参考 {examples['status']} · {examples['scope']}")
+            for ref in examples["examples"]:
+                out.append(
+                    f"- {ref['url']} {ref['locator']} · {ref['basis']} {ref['boundary']} {ref['action']} 稿内定位 {ref['manuscript_lines']} 待找 {ref['missing_cues']}"
+                )
         profile = doc.get("venue_checks")
         if profile:
-            out.append(f"范围 {profile['scope']} · 离线参考 {profile['checked']}，须复核当期指南和文种。")
-            for key, title in (("abstract_words", "摘要估计词数"), ("keywords", "关键词数")):
+            out.append(
+                f"范围 {profile['scope']} · 离线参考 {profile['checked']}，须复核当期指南和文种。"
+            )
+            for key, title in (
+                ("abstract_words", "摘要估计词数"),
+                ("keywords", "关键词数"),
+            ):
                 item = profile[key]
-                out.append(f"- {title} {item['value']} · 参考范围 {item['bounds']} · {item['status']}")
+                out.append(
+                    f"- {title} {item['value']} · 参考范围 {item['bounds']} · {item['status']}"
+                )
         for pair in doc.get("cross_section", []):
-            out.append(f"- 跨节核查 {pair['unit']} L{pair['line']} {pair['value']} / "
-                       f"L{pair['other_line']} {pair['other_value']}。核对统计范围和版本，差异未判错。")
+            out.append(
+                f"- 跨节核查 {pair['unit']} L{pair['line']} {pair['value']} / "
+                f"L{pair['other_line']} {pair['other_value']}。核对统计范围和版本，差异未判错。"
+            )
+        for pair in doc["semantic_checks"]:
+            out.append(
+                f"- 语义待核 L{pair['line']} / L{pair['other_line']} · {pair['question']} · 共同词 {', '.join(pair['shared'])}"
+            )
+        out.append(
+            "主张定位汇总（仅为候选，需确认含义） "
+            + json.dumps(doc["trace_summary"], ensure_ascii=False)
+        )
+        for statement in doc["statements"]:
+            trace_info = statement["trace"]
+            for ref in trace_info["table_context"]:
+                out.append(
+                    f"- L{statement['line']} → 表 L{ref['line']} {ref['method']} {ref['metric']} → {ref['source']}#{ref['pointer']} · 仅定位"
+                )
+            if trace_info["measurements"]:
+                refs = ", ".join(
+                    f"{x['raw']} → {x['source']}#{x['pointer']} ({x['strength']})"
+                    for x in trace_info["measurements"]
+                )
+                out.append(
+                    f"- L{statement['line']} {trace_info['status']} · {statement['sentence'][:95]} · {refs}"
+                )
         if doc["section_hints"]:
             out.append(
                 "可从这些标题开始检查（只定位，尚未评价内容） "
                 + "、".join(f"{k} L{v[0]}" for k, v in doc["section_hints"].items())
             )
         for r in doc["holds"] + doc["review_questions"]:
-            out.append(f"- 第 {r['line']} 行 · {r.get('trigger',r.get('text'))} · {r['action']}")
+            out.append(f"- 第 {r['line']} 行 · {r.get('trigger', r.get('text'))} · {r['action']}")
         for g in doc["gates"]:
             out.append(
-                f"- {g['source']} 存在未通过的实验条件 {g['stopped']+g['failed']}，核对它限制的是哪条主张。负结果仍可如实报告。"
+                f"- {g['source']} 存在未通过的实验条件 {g['stopped'] + g['failed']}，核对它限制的是哪条主张。负结果仍可如实报告。"
             )
         out.append("### 关键句和复算")
         out.append(
@@ -389,7 +450,7 @@ def show(result):
         for c in doc["checks"]:
             if c["status"] != "agrees":
                 out.append(
-                    f"- {c['source']}#{c['target']} · {c['basis']} · {c['op']} · 记录 {c['stored']}，复算 {c.get('calculated',c.get('reason'))}。先确认公式与单位。"
+                    f"- {c['source']}#{c['target']} · {c['basis']} · {c['op']} · 记录 {c['stored']}，复算 {c.get('calculated', c.get('reason'))}。先确认公式与单位。"
                 )
         priority = {
             "contradicted_direction": 0,
@@ -399,7 +460,8 @@ def show(result):
             "design_review": 3,
         }
         for item in sorted(
-            doc["statements"], key=lambda x: (priority.get(x["verdict"], 4), not x["tags"])
+            doc["statements"],
+            key=lambda x: (priority.get(x["verdict"], 4), not x["tags"]),
         )[:5]:
             out.append(f"- 第 {item['line']} 行 · {item['sentence'][:130]} · {item['actions'][0]}")
         out.append("### 审稿人视角的证据核对")
@@ -422,7 +484,7 @@ def show(result):
                     f"{v['source']}#{v['pointer']} 原值 {v['source_value']}" for v in r["evidence"]
                 )
             out.append(
-                f"- 第 {r['line']} 行 · {r.get('raw',r.get('claim'))} · {verdict}{source} · {r.get('reason',r.get('scope'))}"
+                f"- 第 {r['line']} 行 · {r.get('raw', r.get('claim'))} · {verdict}{source} · {r.get('reason', r.get('scope'))}"
             )
     if result["issues"]:
         out.extend(["## 扫描范围和缺口", *result["issues"]])
@@ -435,10 +497,24 @@ def main():
     p.add_argument("--paper", action="append")
     p.add_argument("--also-root", type=Path, action="append", default=[])
     p.add_argument("--venue")
+    p.add_argument("--article-type", help="Filter the local comparison set by article type")
+    p.add_argument(
+        "--examples",
+        type=Path,
+        help="Explicit local reading notes JSON, replaces bundled examples",
+    )
     p.add_argument("--json", action="store_true")
     args = p.parse_args()
+    if (args.examples or args.article_type) and not args.venue:
+        p.error("use --venue with --examples or --article-type")
     try:
-        result = assess(args.root, scan(args.root, args.paper, args.also_root), args.venue)
+        result = assess(
+            args.root,
+            scan(args.root, args.paper, args.also_root),
+            args.venue,
+            args.article_type,
+            args.examples,
+        )
         print(
             json.dumps(result, ensure_ascii=False, default=str, indent=2)
             if args.json

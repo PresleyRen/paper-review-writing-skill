@@ -74,7 +74,14 @@ def paragraphs(lines, table_lines):
             or fenced
             or n in table_lines
             or t.startswith(
-                ("%", "|", r"\begin{table", r"\end{table", r"\label{", r"\documentclass")
+                (
+                    "%",
+                    "|",
+                    r"\begin{table",
+                    r"\end{table",
+                    r"\label{",
+                    r"\documentclass",
+                )
             )
             or not t
         )
@@ -93,9 +100,16 @@ def paragraphs(lines, table_lines):
             continue
         if title:
             label = next((v for v in title.groups() if v), "abstract")
-            if re.fullmatch("references|bibliography|参考文献", label, re.I):
+            if re.match(r"^(?:references|bibliography|参考文献)(?:\s*[\[(（]|$)", label, re.I):
                 break
-            section = next((k for k, p in SECTIONS.items() if re.search(p, label, re.I)), "other")
+            if not (
+                t.startswith(("###", r"\sub"))
+                and not any(re.search(p, label, re.I) for p in SECTIONS.values())
+            ):
+                section = next(
+                    (k for k, p in SECTIONS.items() if re.search(p, label, re.I)),
+                    "other",
+                )
             t = t[title.end() :].strip()
             if t in ("", "|", ">"):
                 continue
@@ -151,7 +165,16 @@ def inventory(lines, rows, claims):
             ]
             direct = directions.get(a) if a == b else None
             tags = [k for k, (pattern, _) in LENSES.items() if re.search(pattern, sentence, re.I)]
-            if section == "other" and not (indices or tags or direct):
+            if section == "other" and not (
+                indices
+                or tags
+                or direct
+                or re.search(
+                    r"achiev|evaluat|measur|reported|measured|测量|报告|实测",
+                    sentence,
+                    re.I,
+                )
+            ):
                 continue
             coverage[section] += 1
             verdict = "design_review"

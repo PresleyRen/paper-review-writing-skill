@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Discover local result candidates for quantitative statements and table cells."""
+
 from __future__ import annotations
 
 import argparse
@@ -34,6 +35,7 @@ from evidence_context import (
 )
 from evidence_index import FieldIndex
 from lineage import connect, context_score, recompute, trace_alternatives
+from table_context import narrow
 from table_schema import TableSchema, column_names, key as schema_key
 
 SYNONYMS = {
@@ -88,6 +90,7 @@ def occurrences(text, path, inherited=None):
         headers, caption, table_id = inherited
     previous = prior_sentences(text)
     meta = {}
+    percent_tables = set()
     lines = text.splitlines()
     for i, line in enumerate(lines, 1):
         clean = line.strip()
@@ -110,6 +113,11 @@ def occurrences(text, path, inherited=None):
             prev = next((x for x in reversed(lines[max(0, i - 4) : i - 1]) if x.strip()), "")
             if re.search(r"(?:×|\\times|\*|乘)\s*100(?!\d)", prev):
                 caption = prev
+            if re.search(
+                r"(?:各栏|各列|所有数值|表中数值)(?:均)?(?:为|表示)[^。；]{0,22}百分比[。.]?\s*$",
+                prev,
+            ):
+                percent_tables.add(table_id)
             meta[i] = None
             continue
         meta[i] = (sep, headers, parts, table_id, caption or title)
@@ -172,6 +180,18 @@ def occurrences(text, path, inherited=None):
                 and re.search(r"分$|^分差|score", header, re.I)
             ):
                 unit = "scaled100"
+            if (
+                table in percent_tables
+                and idx
+                and unit == "number"
+                and not re.search(
+                    r"数量|样本|次数|成本|时间|\b(?:count|n|latency|ms|size)\b",
+                    header,
+                    re.I,
+                )
+            ):
+                unit = "percent"
+                loc["unit_basis"] = "preceding_table_note"
             loc.update(
                 cell_text=parts[idx][:120],
                 table=table,
@@ -196,6 +216,14 @@ def occurrences(text, path, inherited=None):
                 ),
                 (0, line),
             )
+            if (
+                unit == "number"
+                and raw.startswith(("+", "−", "-"))
+                and re.search(r"个百分点[，,][^，,。；\d]{0,16}$", line[start : col - 1])
+                and re.match(r"\s*(?:[。.;；]|$)", line[col - 1 + len(raw) :])
+            ):
+                unit = "pp"
+                loc["unit_basis"] = "parallel_signed_change"
             subject, mode = binding(context, col - 1 - start, previous.get((i, start), ""))
             if mode:
                 loc.update(subject=subject, binding=mode)
@@ -256,7 +284,9 @@ def qualified_column(header, leaf):
         return schema_key(leaf) == schema_key(selected[1])
     bound = re.fullmatch(
         r"(最小|最大|minimum|maximum)\s*(重叠|距离|误差|成本|overlap|distance|error|cost)"
-        r"(?:\s+[A-Z])?", header.strip(), re.I
+        r"(?:\s+[A-Z])?",
+        header.strip(),
+        re.I,
     )
     if not bound:
         return False
@@ -308,7 +338,12 @@ def match(text, path, rows, sources, inherited=None, owner=None):
         column = ptr.rpartition("/")[2].lower()
         if column in ("k", "depth", "budget", "step", "seed", "rank", "size", "epoch"):
             row_keys[origin, parent, column] = x
-        if ptr.rpartition("/")[2].lower() in ("n", "denominator", "sample_size", "n_total"):
+        if ptr.rpartition("/")[2].lower() in (
+            "n",
+            "denominator",
+            "sample_size",
+            "n_total",
+        ):
             denominators[origin, parent].add(str(x))
         names = words(ptr) if use_units and abs(x) <= 1 else set()
         declared = (
@@ -662,6 +697,11 @@ def match(text, path, rows, sources, inherited=None, owner=None):
             if not winners
             else ("ambiguous" if len(winners) > 1 else "candidate" if any(top) else "weak")
         )
+        if status == "weak" and abs(val) in (0, 1):
+            # An unqualified 0/1 is common in flags, bounds and protocol settings.
+            loc["unqualified_binary"] = winners
+            winners = []
+            status = "unresolved"
         yield dict(
             loc,
             unit=unit,
@@ -725,7 +765,7 @@ def table_fragments(root, papers):
                 continue
             caption = next((s for s in lines[i + 1 : i + 9] if r"\caption{" in s), "")
             found[child] = (
-                (name, (header, caption, f"{name}:L{i+1}")) if child not in found else None
+                (name, (header, caption, f"{name}:L{i + 1}")) if child not in found else None
             )
     return {k: v for k, v in found.items() if v}
 
@@ -744,7 +784,10 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
             raise ValueError("roots must be disjoint")
         roots.append(folder)
         discovered, meta, data, warnings = discover(
-            folder, allow_synthetic, papers=papers if folder == root else (), cache=cache
+            folder,
+            allow_synthetic,
+            papers=papers if folder == root else (),
+            cache=cache,
         )
         if folder == root and not papers:
             if len(discovered) != 1:
@@ -790,7 +833,7 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
         with localcontext() as ctx:
             ctx.prec = 128
             owner, inherited = includes.get(name, (None, None))
-            links = list(match(text, name, records, sources, inherited, owner))
+            links = narrow(list(match(text, name, records, sources, inherited, owner)))
         doc = dict(
             sha256=digest(raw),
             links=links,

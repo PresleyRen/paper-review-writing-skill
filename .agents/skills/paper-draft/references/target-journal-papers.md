@@ -32,3 +32,11 @@
 | 讨论 | 作者如何衔接观察与机制假设，如何把与前人不一致的现象落实到评测条件 | 用已有资料说明哪些解释已被检验，哪些仍需验证。与结论无关的预防性辩解可省去 |
 
 [ClearWeave 作者/领域样本指导](https://github.com/PresleyRen/clearweave-skill/blob/main/skills/clearweave/references/author-voice.md)适合记录术语、语态、信息顺序和证据强度，[ReviewCraft 的表达依据卡](https://github.com/PresleyRen/reviewcraft-skill/blob/main/references/writing-and-bilingual.md)适合跨论文综合。按需从 [Manchester Academic Phrasebank](https://www.phrasebank.manchester.ac.uk/about-academic-phrasebank/) 选择段落要完成的功能，如引入比较、限定范围、解释差异。把样本合上，再用自己的研究对象、数字和证据写。必要的领域术语保持一致，独特比喻、作者专有措辞或整句不做近义替换移植。仅学习通用行文动作时，来源保存在工作记录；带入有实质内容的概念、分类法或方法时，在正文注明出处。
+
+## 把核读结果用于全文审查
+
+已知目标刊且需要同刊参照时，由助手按以下步骤完成，不要求作者手工填写。先查现成项目记录，随后用 find_venue_papers.py 按核实的 ISSN 与公开主题词搜索。只把通用公开术语交给检索服务，不拼接未公开的题目、段落或数据。检索器返回候选，不能直接用作核读记录。
+
+1. 从出版社页核对 DOI、期刊、年份、文种、正式版本和更正撤稿状态。阅读具体章节，优先选同任务或有相同评测难点、能查到实际对照和局限的论文，保留有价值的负面结果。公开发表、被引多或出版社声誉不足以单独说明质量。原文不可得时仅留检索线索。
+2. 按[阅读记录示例](../../paper-evidence-audit/references/journal-examples.json)生成本地临时数组。每项写清 locator、观察依据 basis、适用边界 boundary、写作动作 move 和本稿核查建议 action。topics 用于判断主题关联，cues 用于定位稿内表述。checked 填实际核读日期。只在完成相应核查后标记布尔字段。retracted 为 false 表示核查时未见撤稿状态，须按期复核。以单独来源保留不同观察，不为凑共同点统一标签。
+3. 用 review_paper.py 的 --venue、--article-type 与 --examples 运行。逐项回到稿件验证适用性。只在多篇独立可比来源确有同一动作时归纳共性，排除同一实验的不同版本。分别报告期刊明文要求、样本观察、本稿的适配建议以及不能照搬的部分。不要按写法相似度挑引文、宣称了解编辑偏好或预测录用率。

@@ -1,0 +1,80 @@
+[
+  {
+    "journal": "Empirical Software Engineering",
+    "year": 2022,
+    "title": "On the evolution and impact of architectural smells—an industrial case study",
+    "doi": "10.1007/s10664-022-10132-7",
+    "article_type": "empirical",
+    "checked": "2026-12-21",
+    "locator": "§4.1, §4.3, §11",
+    "topics": [
+      "architecture",
+      "architectural",
+      "software evolution"
+    ],
+    "cues": [
+      "repositories",
+      "external validity"
+    ],
+    "basis": "按研究问题分别说明项目演变记录和访谈资料能回答什么。",
+    "boundary": "单一企业的项目不能代表所有开发环境。",
+    "action": "按研究问题列数据来源，交代仓库和时间跨度如何限制结论。",
+    "move": "将研究问题对应到测量方式，并在讨论中限定解释范围",
+    "status": "published",
+    "doi_checked": true,
+    "full_text_checked": true,
+    "retracted": false
+  },
+  {
+    "journal": "Empirical Software Engineering",
+    "year": 2024,
+    "title": "Machine learning-based test smell detection",
+    "doi": "10.1007/s10664-023-10436-2",
+    "article_type": "empirical",
+    "checked": "2026-12-21",
+    "locator": "§3, §4, §6, §8",
+    "topics": [
+      "software engineering",
+      "detection",
+      "classification"
+    ],
+    "cues": [
+      "cross-project",
+      "annotation"
+    ],
+    "basis": "将项目内和跨项目的检测效果分开，对相对改进和绝对性能分别作判断。",
+    "boundary": "人工标签的一致性与特征测量都会影响结果。",
+    "action": "把标签核查、训练测试边界和仍未解决的失败情形对应到结果。",
+    "move": "将研究问题对应到测量方式，并在讨论中限定解释范围",
+    "status": "published",
+    "doi_checked": true,
+    "full_text_checked": true,
+    "retracted": false
+  },
+  {
+    "journal": "Empirical Software Engineering",
+    "year": 2026,
+    "title": "Refactoring architectural smells with large language models: an exploratory study on cyclic dependencies",
+    "doi": "10.1007/s10664-026-10939-8",
+    "article_type": "empirical",
+    "checked": "2026-12-21",
+    "locator": "§5, §7.2",
+    "topics": [
+      "architectural",
+      "large language models",
+      "software architecture"
+    ],
+    "cues": [
+      "participants",
+      "languages"
+    ],
+    "basis": "按比较问题说明提示条件和参与者如何评价输出。",
+    "boundary": "非主流样本数量和参与者经验限制了跨语言推断。",
+    "action": "区分程序自动检查和人员判断，列清适用语言及样本范围。",
+    "move": "将研究问题对应到测量方式，并在讨论中限定解释范围",
+    "status": "published",
+    "doi_checked": true,
+    "full_text_checked": true,
+    "retracted": false
+  }
+]

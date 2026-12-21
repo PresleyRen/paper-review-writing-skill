@@ -63,3 +63,19 @@ python3 scripts/acceptance_gate.py --root /project --ledger acceptance.json --pu
 - 同目录同前缀的 test 与 dev、cal、calibration 或 validation JSON 也可作为候选。最小值、最大值和选定变量等列名只辅助同一行已有其他数值支持的匹配。若方法或版本同值，核对行键和来源，禁止选第一项交差。
 - 主项目恰有两组可识别的逐任务计分结果时，paired_scores 按文件名排序，对齐 per_task 中唯一的 task_id 与二值 TaskSuccess 或 success。RecoverySuccess 完整时还会比较恢复集合和新增成功集合。先核对方法顺序、版本、完整性、样本与分母，再回到原句判断。脚本不推断因果、不将配对结果自动绑定到正文。
 - --venue 指定 Applied Intelligence 或 Computing 时，venue_checks 给出官网链接及简单 TeX 摘要和关键词的离线范围提示。复杂宏、其他文种与格式需另核。policy_verified 保持为假。用最新作者指南确认要求，另从期刊范围说明读者需要哪些证据。
+
+## 逐句核查与同值消歧
+
+运行 review_paper.py 后，先看 holds、semantic_checks 和 trace_summary，再查 statements[].trace。每句保留章节、起止行、原文和正文数字的下标。measurements 将下标连到文件、内容散列、字段路径、原值、倍率、单位及候选强度。pending_indices 标明未解决的数字。表格本身查 values，按行号、cell 和列头复核。含有方法和指标但未报数值时，table_context 仅提供可唯一定位的同名表格单元及对应字段。跨文档、代词、省略的基线和复合主张仍要回原文核实。
+
+- located 代表句中提取的数字均有单个候选，weak_only 只有弱线索，partial 有遗漏。都要另查同一版本、指标、样本、分母与统计单位。不得据此认定机制、显著性或因果。识别到的引用、排除说明、计划、问题和未填占位符不挂接为实测。
+- 中文表前百分比声明和并列变化量可以补充单位。顺序轴完整且可与整组路径逐项核对时，或同一方法标识由同行另外两个不同数值支持时，查看 resolution 和 alternatives。若版本、来源或次序冲突，保持待核。孤立的 0/1 弱匹配保留在 unqualified_binary，不当作证据。
+- semantic_checks 列出原句对、行号、共同词和核查问题。比较因果与相关、无显著差异与等效、子集与总体、增减方向、待测与已测、未提取与未报告。先查两句是否确实在讨论同一设置，尤其注意不同基线和否定。语言规则覆盖有限，仍须逐条检查核心无数字结论。
+
+## 从同刊实证论文提取可核查的写作做法
+
+~~~sh
+python3 scripts/review_paper.py --root /project --paper main.md --venue "Empirical Software Engineering" --article-type empirical --json
+~~~
+
+journal_examples 返回具体 DOI、已读章节、证据依据、适用范围、稿内词语位置与未匹配线索。缺词不等于缺实验。首次使用或更新时复查出版页、更正与撤稿。默认库仅含一刊的示例。其他刊按[同刊检索流程](../../paper-draft/references/target-journal-papers.md)取材，用 --examples 指向同结构的本地 JSON 数组（替换默认库）。缺少可读原文时保留空结果，不借其他刊填充。保持文种一致，未指定时只给待核候选。

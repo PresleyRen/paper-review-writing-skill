@@ -423,6 +423,158 @@ Pine & 73.5 & 4.5 \\
     pair_table = "| Model | Accuracy |\n|---|---|\n| Pine | 90% |\n| Oak | 80% |\n\n"
     measured = {"Pine": {"accuracy": 0.9}, "Oak": {"accuracy": 0.8}}
 
+    def test_unqualified_binary_is_not_a_source(self):
+        d = self.assess("## Results\nWe chose 0 as the lower bound.",dict(unrelated=0))["documents"]["main.md"]
+        self.assertEqual(d["values"][0]["status"],"unresolved")
+        self.assertFalse(d["statements"][0]["trace"]["measurements"])
+
+    def test_explicit_table_note_and_scale(self):
+        self.put(
+            "main.md",
+            "各列均为平均百分比。\n\n|策略|覆盖率|次数|\n|---|---|---|\n|Ash|18.7|22|\n\n|方法|值|\n|---|---|\n|Oak|18.7|\n",
+        )
+        self.put("metrics.json", dict(coverage=0.187, count=22))
+        a, b, c = self.doc()["links"]
+        self.assertEqual(
+            (a["links"][0]["scale"], b["unit"], c["unit"]), (100, "number", "number")
+        )
+
+    def test_complete_ordered_panel(self):
+        self.put("metrics.json", dict(Oak=dict(x3=13, x7=13, x9=11)))
+        paper = "|Method|x=3→7→9|\n|---|---|\n|Oak|13→13→11|\n"
+        self.put("main.md", paper)
+        a, b, c = self.doc()["links"]
+        self.assertEqual(
+            [r["links"][0]["pointer"] for r in (a, b, c)],
+            ["/Oak/x3", "/Oak/x7", "/Oak/x9"],
+        )
+        self.assertEqual(len(a["alternatives"]), 2)
+        for noisy in [
+            paper.replace("→9", "→7"),
+            paper.replace("→11", "→82"),
+            paper.replace("→11", ""),
+        ]:
+            self.put("main.md", noisy)
+            self.assertEqual(self.doc()["links"][0]["status"], "ambiguous")
+
+    def test_method_prefix_needs_corroboration(self):
+        self.put("metrics.json", dict(J_cost=27, K_cost=27, J_time=4.22, J_loss=2.14))
+        paper = "|Method|Cost|Time|Loss|\n|---|---|---|---|\n|J trial|27|4.22|2.14|\n"
+        self.put("main.md", paper)
+        r = self.doc()["links"][0]
+        self.assertEqual(
+            (r["links"][0]["pointer"], r["resolution"]),
+            ("/J_cost", "corroborated_row_key"),
+        )
+        self.put("main.md", paper.replace("2.14", "8.35"))
+        self.assertEqual(self.doc()["links"][0]["status"], "ambiguous")
+
+    def test_cross_section_strength_and_negation(self):
+        pairs = [
+            (
+                "Mortality was equivalent.",
+                "Mortality was not significant.",
+                "Equivalence",
+            ),
+            (
+                "Biomass increased nutrient uptake.",
+                "Biomass reduced nutrient uptake.",
+                "Direction",
+            ),
+            (
+                "Exposure caused higher mortality.",
+                "Exposure correlated with mortality.",
+                "Association",
+            ),
+            ("We tested soil retention.", "We plan to test soil retention.", "Planned"),
+            (
+                "Elapsed time was not reported.",
+                "Elapsed time was not extracted.",
+                "Missing",
+            ),
+            (
+                "模型在所有条件下提升了召回率。",
+                "模型仅在部分条件下提升了召回率。",
+                "Scope",
+            ),
+        ]
+        for a, b, kind in pairs:
+            p = f"# Abstract\n{a}\n\n## Results\n{b}"
+            d = self.assess(p, {})["documents"]["main.md"]
+            (x,) = d["semantic_checks"]
+            self.assertEqual((x["kind"], x["line"], x["other_line"]), (kind, 2, 5))
+        for sentence in [
+            "Exposure did not cause higher mortality.",
+            "Exposure may cause higher mortality.",
+            "Latency was equivalent.",
+        ]:
+            p = f"# Abstract\n{sentence}\n## Results\nExposure correlated with mortality."
+            self.assertFalse(
+                self.assess(p, {})["documents"]["main.md"]["semantic_checks"]
+            )
+
+    def test_traces_block_plans_and_external_results(self):
+        p = "# Abstract\nPrior work reported 38 trials. We plan to measure 38 trials. We recorded 38 trials. [TBD_RANGE]\n## References (selected)\nWe recorded 38 trials."
+        report = self.assess(p, dict(trials=38))
+        d = report["documents"]["main.md"]
+        self.assertEqual(d["status"], "hold")
+        a, b, c, e = [x["trace"] for x in d["statements"]]
+        self.assertEqual(
+            [v["status"] for v in (a, b, c, e)],
+            ["external_or_excluded", "planned", "located", "placeholder"],
+        )
+        self.assertFalse(a["measurements"] or b["measurements"])
+        self.assertEqual(c["measurements"][0]["pointer"], "/trials")
+        self.assertEqual(
+            c["measurements"][0]["source_sha256"],
+            report["sources"]["p1:metrics.json"]["sha256"],
+        )
+
+    def test_context_requires_unique_table_row(self):
+        assertion = "## Discussion\nPine accuracy improved."
+        x = self.assess(self.pair_table + assertion, self.measured)["documents"][
+            "main.md"
+        ]["statements"][-1]
+        self.assertEqual(x["trace"]["table_context"][0]["pointer"], "/Pine/accuracy")
+        x = self.assess(self.pair_table * 2 + assertion, self.measured)["documents"][
+            "main.md"
+        ]["statements"][-1]
+        self.assertEqual(x["trace"]["table_context"], [])
+
+    def test_journal_notes_are_filtered(self):
+        from journal_examples import compare_examples, LIBRARY
+
+        example = json.loads(LIBRARY.read_text(encoding="utf8"))[0]
+        lines = [example["topics"][0], "## References", example["cues"][0]]
+        journal = example["journal"]
+        self.assertIn(
+            example["doi"],
+            [
+                v["doi"]
+                for v in compare_examples(lines, journal, "empirical")["examples"]
+            ],
+        )
+        for note in (
+            {"doi": example["doi"]},
+            dict(example, retracted=True),
+            dict(example, doi_checked=False),
+            dict(example, full_text_checked=False),
+            dict(example, status="preprint"),
+            dict(example, locator=""),
+        ):
+            library = self.put("sample.json", [note])
+            self.assertFalse(
+                compare_examples(lines, journal, "empirical", library)["examples"]
+            )
+        lib = self.put("sample.json", [example, example])
+        x = compare_examples(lines, journal, "empirical", lib)
+        self.assertEqual(len(x["examples"]), 1)
+        self.assertFalse(x["examples"][0]["manuscript_lines"])
+        self.assertFalse(compare_examples(lines, journal, "survey", lib)["examples"])
+        self.assertFalse(
+            compare_examples(lines, "Another journal", "empirical", lib)["examples"]
+        )
+
     def test_independent_column_and_primary_rule(self):
         self.put(
             "main.md",
