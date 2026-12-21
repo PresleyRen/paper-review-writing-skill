@@ -59,7 +59,7 @@ def leaves(obj, pointer="", names=()):
             yield pointer, names, x
 
 
-def fields(text, path, labels, *, row_filter=None):
+def fields(text, path, labels, *, row_filter=None, on_row=None):
     ext = Path(path).suffix.lower()
     if ext == ".json":
         if labels:
@@ -77,6 +77,8 @@ def fields(text, path, labels, *, row_filter=None):
             row = dict(zip(header, values))
             if row_filter is not None and not row_filter(row):
                 continue
+            if on_row:
+                on_row(i, row)
             names = tuple(row.pop(k) for k in labels)
             yield from leaves(row, f"/{i}", names)
     else:

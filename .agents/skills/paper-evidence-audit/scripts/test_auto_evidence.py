@@ -413,6 +413,109 @@ Pine & 73.5 & 4.5 \\
         with self.assertRaisesRegex(ValueError, "incomplete"):
             scan(self.root)
 
+    def test_split_and_missing_sibling(self):
+        result = self.assess(
+            "校准集使用21 POS + 21 NEG，开发集使用21 POS + 21 NEG。",
+            dict(calibration_pos_n=21, development_neg_n=21, development_pos_n=21),
+        )
+        values = result["documents"]["main.md"]["values"]
+        self.assertEqual(
+            [r["links"][0]["pointer"] if r["links"] else None for r in values],
+            ["/calibration_pos_n", None, "/development_pos_n", "/development_neg_n"],
+        )
+
+    def test_partition_across_project_and_csv(self):
+        self.put("main.md", "The calibration score was 0.734.")
+        self.put("metrics.json", dict(split="development", score=0.734))
+        other = self.parent / "other"
+        other.mkdir()
+        (other / "metrics.csv").write_text(
+            "method,split,aggregation,score\nFir,calibration,macro,0.734\n"
+        )
+        r, = self.doc(extra=[other])["links"]
+        link, = r["links"]
+        self.assertEqual(link["source"], "p2:metrics.csv")
+        self.assertEqual(link["experiment"]["axes"]["aggregation"], "macro")
+        self.assertEqual(link["experiment"]["axes"]["method"], "Fir")
+
+    def test_recover_without_import(self):
+        trap = self.root / "trap"
+        self.put("measure.py", f"open({str(trap)!r},'w')\n"
+                 "r=dict(ok=a, missed=b, score=a/(a+b) if a+b else 0)\n")
+        self.put("main.md", "The score was 0.75.")
+        self.put("metrics.json", dict(ok=3, missed=1, score=.75))
+        def check():
+            return scan(self.root)["arithmetic"]["p1:metrics.json"]["/score"]
+        row = check()
+        self.assertFalse(trap.exists())
+        self.assertEqual(row["scripts"][0]["line"], 2)
+        self.assertEqual(row["status"], "agrees")
+        self.put("metrics.json", dict(ok=3, missed=1, score=.5))
+        self.assertEqual(check()["status"], "disagrees")
+        self.put("metrics.json", dict(ok=0, missed=0, score=0))
+        self.assertEqual(check()["status"], "unavailable")
+        self.put("metrics.json", dict(ok=3, missed=1, score=.75))
+        self.put("alternate.py", "r={'ok':x,'missed':y,'score':x/y}")
+        self.assertEqual(check()["op"], "ambiguous_script")
+        self.assertEqual(check()["status"], "unavailable")
+
+    def test_scope_script_to_neighbor_and_declaration(self):
+        self.put("main.md", "The score was 0.75.")
+        self.put("one/stats.py", "r=dict(ok=x, all=y, score=x/y)")
+        data = dict(ok=3, all=4, score=.75)
+        self.put("one/metrics.json", dict(data, aggregations=[
+            dict(target="/score", inputs=["/ok", "/all"], op="difference")]))
+        self.put("two/metrics.json", data)
+        checks = scan(self.root)["arithmetic"]
+        self.assertNotIn("p1:two/metrics.json", checks)
+        self.assertEqual(checks["p1:one/metrics.json"]["/score"]["basis"], "declared")
+        self.assertEqual(checks["p1:one/metrics.json"]["/score"]["status"], "disagrees")
+
+    def test_script_challenges_assumed_ratio(self):
+        self.put("main.md", "The rate was 0.625.")
+        self.put("metrics.json", dict(successes=5, total=8, rate=.625))
+        self.put("stats.py", "r=dict(successes=x, total=y, rate=(x+1)/(y+2))")
+        check = scan(self.root)["arithmetic"]["p1:metrics.json"]["/rate"]
+        self.assertEqual(check["status"], "unavailable")
+        self.assertEqual(check["basis"], "conflicting_hypotheses")
+
+    def test_same_units_and_different_time_scales(self):
+        self.put("main.md", "The duration was 27 ms.")
+        self.put("metrics.json", dict(duration_seconds=27, duration_ms=27))
+        r, = self.doc()["links"]
+        self.assertEqual([v["pointer"] for v in r["links"]], ["/duration_ms"])
+
+    def test_chain_cites_control_and_boundary(self):
+        d = self.assess(
+            "# Abstract\nCedar improves recall across all populations.\n"
+            "# Methods\nCedar uses Birch as its baseline.\n"
+            "# Discussion\nCedar was evaluated only at one site.\n", {}
+        )["documents"]["main.md"]["argument_audit"]
+        chain = d["chains"][0]
+        self.assertEqual(chain["links"]["control"][0]["line"], 4)
+        self.assertEqual(chain["links"]["boundary"][0]["line"], 6)
+        self.assertIn("measurement", [r["role"] for r in chain["questions"]])
+
+    def test_seal_and_score(self):
+        from blind_review import compare, seal
+        path = self.root / "receipt"
+        draft, prediction = "We selected cases.", "Selection bias"
+        pin = seal(draft, prediction, 1, path)
+        with self.assertRaises(FileExistsError):
+            seal(draft, prediction, 1, path)
+        sheet = [dict(rank=1, match="partial", revision="changed", reason="Different risk",
+                      report="Clarify sampling.", before=draft, after="Cases were consecutive.")]
+        def score(text):
+            return compare(path.read_text(), pin, draft, text, "Clarify sampling.",
+                           "Cases were consecutive.", json.dumps(sheet))
+        self.assertEqual(score(prediction)["matches"], {"partial": 1})
+        with self.assertRaises(ValueError):
+            score("Changed prediction")
+        sheet[0]["match"] = "direct"
+        sheet[0]["report"] = "Unknown quote"
+        with self.assertRaises(ValueError):
+            score(prediction)
+
     def assess(self, text, obj, venue=None):
         from review_paper import assess
 

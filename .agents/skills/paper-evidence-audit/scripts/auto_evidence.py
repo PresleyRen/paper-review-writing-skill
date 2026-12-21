@@ -33,6 +33,8 @@ from evidence_context import (
     tags as metric_tags,
     versions,
 )
+from experiment_context import local_partition, profile, partitions, paired_label, numeric_role
+from formula_recovery import recover
 from evidence_index import FieldIndex
 from lineage import connect, context_score, recompute, trace_alternatives
 from table_context import narrow, separate_fraction
@@ -510,6 +512,15 @@ def match(text, path, rows, sources, inherited=None, owner=None):
             ):
                 if phrase in value:
                     condition_terms.add(token)
+        phases = (
+            partitions(loc.get("header", "") + " " + loc.get("row", ""))
+            if "table" in loc
+            else local_partition(lines[loc["line"] - 1], loc["column"])
+        )
+        pair_labels = (
+            paired_label(lines[loc["line"] - 1], loc["column"]) if "table" not in loc else None
+        )
+        resource = numeric_role(lines[loc["line"] - 1], loc["column"], loc["raw"])
         by_source = {}
         for origin, ptr, x, scale, tags in choices:
             identity = sources[origin]["identity"]
@@ -527,7 +538,47 @@ def match(text, path, rows, sources, inherited=None, owner=None):
                     discarded["version"] += 1
                     continue
             split = tags & {"dev", "test", "train"}
-            if len(focus) == 1 and split and not focus & split:
+            field_tokens = set(re.findall("[a-z]+", ptr.lower()))
+            if (
+                pair_labels
+                and pair_labels[1] in field_tokens
+                and pair_labels[0] not in field_tokens
+            ):
+                discarded["paired_label"] += 1
+                continue
+            resource_match = False
+            if resource:
+                known_units = field_tokens & {"seconds", "ms", "milliseconds", "bytes"}
+                if "milliseconds" in known_units:
+                    known_units.remove("milliseconds")
+                    known_units.add("ms")
+                if known_units and resource not in known_units:
+                    discarded["resource_unit"] += 1
+                    continue
+                resource_match = known_units == {resource}
+            phase_match = False
+            declared_axes = sources[origin].get("axes", {}).get(ptr.rpartition("/")[0], {})
+            source_unit = sources[origin].get("schema", {}).get("units", {}).get(
+                ptr.rsplit("/", 1)[1]
+            ) or declared_axes.get("unit", "")
+            if resource and source_unit.casefold() in {
+                "milliseconds",
+                "seconds",
+                "ms",
+                "bytes",
+            }:
+                ext_unit = source_unit.casefold().replace("milliseconds", "ms")
+                if ext_unit != resource:
+                    discarded["resource_unit"] += 1
+                    continue
+                resource_match = True
+            if len(phases) == 1:
+                available_phases = set(profile(ptr, sources[origin])["partitions"])
+                if available_phases and phases.isdisjoint(available_phases):
+                    discarded["partition"] += 1
+                    continue
+                phase_match = phases == available_phases
+            elif len(focus) == 1 and split and not focus & split:
                 continue
             parent, _, leaf = ptr.rpartition("/")
             if (
@@ -545,7 +596,12 @@ def match(text, path, rows, sources, inherited=None, owner=None):
             if row_key is not None and row_value.isdigit() and not row_exact:
                 discarded["row_key"] += 1
                 continue
-            source_scope = facets(ptr)
+            source_scope = facets(
+                ptr + " " + " ".join(declared_axes.get(k, "") for k in ("metric", "aggregation"))
+            )
+            if declared_axes.get("denominator") and denom and declared_axes["denominator"] != denom:
+                discarded["denominator"] += 1
+                continue
             if any(k in source_scope and source_scope[k] != v for k, v in scope.items()):
                 discarded["scope"] += 1
                 continue
@@ -644,6 +700,8 @@ def match(text, path, rows, sources, inherited=None, owner=None):
             score = (
                 bool(explicit),
                 bool(ids),
+                phase_match,
+                resource_match,
                 linked,
                 active,
                 origin in preferred,
@@ -686,7 +744,11 @@ def match(text, path, rows, sources, inherited=None, owner=None):
                         primary_paths=primary_paths,
                         rate_role=role,
                         row_key_match=row_exact,
-                        statistical_scope=sorted(aligned),
+                        statistical_scope=sorted(
+                            aligned
+                            | (phases if phase_match else set())
+                            | ({resource} if resource_match else set())
+                        ),
                         version_matches=ids,
                         denominator=sorted(known or ()),
                         field_terms=sorted(direct),
@@ -738,6 +800,8 @@ def match(text, path, rows, sources, inherited=None, owner=None):
             if not winners
             else ("ambiguous" if len(winners) > 1 else "candidate" if any(top) else "weak")
         )
+        for ref in winners[:12]:
+            ref["experiment"] = profile(ref["pointer"], sources[ref["source"]])
         if winners and equal_role and len(winners) == 1:
             status = "candidate"
         if status == "weak" and abs(val) in (0, 1):
@@ -835,6 +899,7 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
         if folder == root and not papers:
             if len(discovered) != 1:
                 for source in meta.values():
+                    source.pop("axes", None)
                     source.pop("dimensions", None)
                     source.pop("calculations", None)
                 return dict(
@@ -848,6 +913,7 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
         prefix = f"p{len(roots)}:"
         if len(records) + len(data) > 600000:
             raise ValueError("too many fields across projects, narrow the selected roots")
+        recover(folder, data, meta, warnings)
         sources.update({prefix + k: v for k, v in meta.items()})
         records.extend((prefix + k, *rest) for k, *rest in data)
         issues.extend(prefix + w for w in warnings)
@@ -893,6 +959,7 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
                 issues.append(f"claim ledger: {exc}")
         result["manuscripts"][name] = doc
     for source in sources.values():
+        source.pop("axes", None)
         source.pop("dimensions", None)
         source.pop("calculations", None)
     return result

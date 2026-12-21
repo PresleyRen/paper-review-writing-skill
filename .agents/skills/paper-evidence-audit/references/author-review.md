@@ -81,3 +81,21 @@ python3 scripts/review_paper.py --root /project --paper main.md --venue "Empiric
 journal_examples 返回具体 DOI、已读章节、证据依据、适用范围、稿内词语位置与未匹配线索。缺词不等于缺实验。首次使用或更新时复查出版页、更正与撤稿。默认库仅含一刊的示例。其他刊按[同刊检索流程](../../paper-draft/references/target-journal-papers.md)取材，用 --examples 指向同结构的本地 JSON 数组（替换默认库）。缺少可读原文时保留空结果，不借其他刊填充。保持文种一致，未指定时只给待核候选。
 
 分子等于分母时，必须核对原文顺序和同一记录内的互补字段，如完成数与总任务数。paired_fraction_roles 只在可用字段中找到唯一一对时提供候选。无法区分或分母为零时查看 fraction_pending，不能把同一字段复用为两项证据。
+
+## 从论文结论回查原始计算
+
+完整审查时，先读 review_paper.py 的 argument_audit。按 roles 回到原稿的研究问题、设计、对照、结果和边界。按 chains 的 statement 下标读对应主张，逐一核对 links 给出的上下文、表头、反例和替代解释。同词是回查线索。未定位阶段可能是提取遗漏。对照全文再判断是否缺报告、缺实验或限制充分。未通过的门槛约束正向主张，保留负结果。
+
+1. 对已授权的兄弟项目重复传 --also-root。按 values 中的 links 读取候选来源、指针和 experiment。对照数据集、划分、抽样单位、方法、分母、阈值、聚合、单位及版本。experiment.role 是字段名提示。空字段要回原始记录。不同的种子、试验、总体、类别不能仅因数值相同而合并。并列很多时仅前十二项附上下文。对大型文件留意截断警告。
+2. 从句子的 trace.measurements 或表格单元定位 source 和 pointer。按这两个键查 arithmetic，沿 inputs 追到分子和分母。checks 是当前候选实际关联的子集。核对显示精度、单位和分母。明示公式优先，完整分组的同名计数可提出求和假设，合计也可能跨组重复。不要把简单平均当成合并比例。
+3. 程序只静态解析同目录 Python 文件以及 runs 所在实验的 code 目录、experiments 同级的 design 目录。每个项目限 16 个目录、每目录先看 2000 项、最多 32 个脚本、每个最多 256 KiB。只识别同一字典中有唯一对应字段的变量或 len 引用、有限四则运算和非零分母条件。检查 scripts 的文件、行、摘要和运行回执。script_hypothesis 只表明该段代码能解释数字，版本与实际执行路径须另核。无法还原的调用、循环、零分母或冲突要原样报告。不得执行研究代码来填补缺口。
+4. 分开交付数字定位、算术一致性、可复现性和科学推断。说清关键结论在哪些条件下成立及最小的区分性核查。
+
+## 真实审稿的盲测
+
+仅在要求做盲测时使用。先固定文章、版本、纳入标准、每篇条数及评分规则。优先选择能核实送审初稿且公开首轮评语和修订稿的文章。阅读者隔离，只给无回复、修订说明及评语的初稿与本组检查输出。两组使用相同文本、预算、提示及工具权限。每组每篇分别保存按优先级排列的独立问题，每行一个，带位置、风险和检查方法。先封存所有组，再揭示首轮评语和下一版本。
+
+    python3 scripts/blind_review.py seal --draft original.md --predictions ranked.txt --receipt sealed.json --count 4
+    python3 scripts/blind_review.py compare --draft original.md --predictions ranked.txt --receipt sealed.json --pin SHA256 --reports first.txt --revision next.md --sheet judgments.json
+
+将第一条命令打印的摘要单独保管，在第二条命令替换 SHA256。封存只检测后续改动，不能证明读者未泄题。手工逐项判读 judgments.json，按原顺序提供 JSON 数组。每项含 rank（从 1 起）、reason、match（direct、partial 或 miss）、report（非 miss 时首轮评语原文片段，至少 10 个字符）、before（初稿原文片段，至少 8 个字符）、revision（changed、retained 或 unclear）、after（能核对时的修订稿原文片段，至少 8 个字符）。changed 需使用初稿中没有的新片段，retained 使用两版相同的局部原文，无法核实就写 unclear。程序核对片段存在和输入完整性，语义判断需人工复核。直接命中须同对象且同风险或同核查要求，同一审稿要求只计一次。部分重合另列。核对作者实际修改，不能仅凭回复计入。分母是预测条数，不能报告为审稿意见召回率、录用概率或独立同行评议。留出材料一旦用于修复即转作回归样本。

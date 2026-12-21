@@ -181,3 +181,9 @@ State which necessary evidence remains unavailable.
 Do not claim that the paper is guaranteed to pass formal review.
 If no material defect is found within the inspected scope, say so directly.
 Stop after the requested review; do not start unrelated rewrites or experiments.
+
+## Full-paper argument audit and blinded evaluation
+
+Reconstruct the question, design, strongest ordinary comparator, measured effect, counterexample and scope. For each main claim, inspect the source sentences and tables behind the sibling audit's argument_audit leads. Test a competing explanation. Check how observations enter the study, how labels and predictors were constructed, which units can repeat, and whether selection, tuning and evaluation are separate. For each central result ask which data and code an independent reader would need to reproduce it. Recalculate a pivotal comparison. Check if the practical recommendation survives failure cases and limits. Prioritize issues that change the scientific inference over isolated presentation errors. Missing reporting does not establish a design flaw.
+
+For a blind exercise, give a fresh reader only the original version and that arm's local checks. Exclude later titles, amendments, decisions, replies and reviews. Freeze the ranked, specific findings and original hashes before opening reports. Use the sibling audit's blind_review.py with the procedure in references/author-review.md of that skill. Match the same object and risk or requested check. Partial overlap and actual revision are separate outcomes. Never optimize on held-out reports or present these exercises as peer review.

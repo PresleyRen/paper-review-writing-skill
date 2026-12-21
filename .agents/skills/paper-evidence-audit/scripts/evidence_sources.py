@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 
 from claim_links import fields, leaves, unique
+from experiment_context import dimensions
 from lineage import metadata, plans
 from table_schema import declarations, merge_protocol
 
@@ -275,7 +276,9 @@ def inventory(root):
         siblings = {
             n.casefold()
             for n in names
-            if n.lower().endswith(".json") and not n.startswith(".") and not (folder / n).is_symlink()
+            if n.lower().endswith(".json")
+            and not n.startswith(".")
+            and not (folder / n).is_symlink()
         }
         for name in sorted(names):
             if name.startswith(".") or (folder / name).is_symlink():
@@ -582,7 +585,11 @@ def parsed(raw, rel, allow_synthetic):
                 k: v for k, v in data.items() if RUNTIME.search(k) and isinstance(v, (int, Decimal))
             }
         data = eligible_tree(data, allow_synthetic)
+        meta["axes"] = dimensions(data)
         meta["calculations"] = plans(data)
+        # Large arrays can exhaust the field budget before the run summary.
+        if isinstance(data, dict):
+            data = dict(sorted(data.items(), key=lambda pair: isinstance(pair[1], list)))
         meta["lineage"] = metadata(data)
         duplicate_rows(data, meta)
         entries = leaves(
@@ -591,11 +598,20 @@ def parsed(raw, rel, allow_synthetic):
             else data
         )
     else:
+        axes = meta["axes"] = {}
+
+        def capture(index, row):
+            if len(axes) < 10000:
+                data = dimensions(row)
+                if "" in data:
+                    axes["/" + str(index)] = data[""]
+
         entries = fields(
             raw.decode("utf-8-sig"),
             rel,
             [],
             row_filter=lambda r: eligible(r, allow_synthetic),
+            on_row=capture,
         )
     return meta, entries
 
@@ -680,7 +696,14 @@ def discover(root, allow_synthetic=False, *, papers=(), cache=None):
                             issues.append(f"{rel}: cache write skipped ({error})")
                 else:
                     declared, rows, partial = saved
-                for k in ("repeat_rows", "threshold_rows", "dimensions", "calculations", "lineage"):
+                for k in (
+                    "repeat_rows",
+                    "threshold_rows",
+                    "dimensions",
+                    "calculations",
+                    "lineage",
+                    "axes",
+                ):
                     if k in declared:
                         meta[k] = declared.pop(k)
                 schema = declared.pop("schema", {})

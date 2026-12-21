@@ -233,9 +233,18 @@ def recompute(records, sources):
                 try:
                     if plan["op"] == "invalid_declaration":
                         raise ValueError("invalid or conflicting declarations")
-                    value = arithmetic(
-                        plan["op"], [fields[p] for p in operands], [fields[p] for p in weights]
-                    )
+                    if plan["op"] == "ambiguous_script":
+                        raise ValueError("conflicting script formulas")
+                    if plan["op"] == "expression" and plan["basis"] == "script_hypothesis":
+                        from formula_recovery import evaluate
+
+                        value = evaluate(
+                            plan["expression"], {p.rsplit("/", 1)[1]: fields[p] for p in operands}
+                        )
+                    else:
+                        value = arithmetic(
+                            plan["op"], [fields[p] for p in operands], [fields[p] for p in weights]
+                        )
                     # A recorded precision is part of the assertion. Automatic
                     # structural checks allow only small representation noise.
                     places = plan.get("places")
@@ -403,6 +412,28 @@ def plans(data):
                     "mean",
                     ["/datasets/" + escape(k) + suffix for k in datasets],
                     "equal_dataset_hypothesis",
+                )
+    # Require a single, fully populated panel and additive count names.
+    arrays = [
+        (k, v)
+        for k, v in data.items()
+        if k in ("datasets", "groups", "shards", "folds")
+        and isinstance(v, list)
+        and 2 <= len(v) <= 512
+        and all(isinstance(r, dict) for r in v)
+    ]
+    if len(arrays) == 1:
+        panel, rows = arrays[0]
+        for name in data:
+            key = name.removeprefix("total_")
+            if re.fullmatch(
+                r"(?:[a-z]+_)*(?:n|count|requests|samples|calls|errors|successes)", key
+            ) and all(key in r for r in rows):
+                add(
+                    "/" + name,
+                    "sum",
+                    [f"/{panel}/{i}/{key}" for i in range(len(rows))],
+                    "additive_panel_hypothesis",
                 )
     declared = data.get("aggregations")
     if isinstance(declared, list):

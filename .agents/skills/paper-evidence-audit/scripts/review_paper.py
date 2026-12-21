@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import sys
 
+from argument_audit import audit
 from auto_evidence import scan, scaled, words
 from journal_examples import compare_examples
 from claim_trace import semantic_checks, trace
@@ -292,6 +293,7 @@ def assess(root, report, venue=None, article_type=None, library=None):
             ]
             if stopped or failed:
                 gates.append(dict(source=source, stopped=stopped, failed=failed))
+        argument = audit(lines, statements, rows, gates)
         conflicts = sum(
             x["verdict"] in {"value_conflict", "contradicted_direction"} for x in rows + claims
         )
@@ -332,6 +334,7 @@ def assess(root, report, venue=None, article_type=None, library=None):
             section_hints=sections,
             cross_section=discrepancies,
             semantic_checks=semantic,
+            argument_audit=argument,
             trace_summary=traced,
             journal_examples=examples,
             venue_checks=format_check,
@@ -410,6 +413,12 @@ def show(result):
                 f"- 跨节核查 {pair['unit']} L{pair['line']} {pair['value']} / "
                 f"L{pair['other_line']} {pair['other_value']}。核对统计范围和版本，差异未判错。"
             )
+        argument = doc["argument_audit"]
+        out.append("科学论证回查 · " + argument["scope"])
+        for link in [item for item in argument["chains"] if item["questions"]][:8]:
+            for q in link["questions"]:
+                locations = ", ".join("L" + str(x["line"]) for x in q.get("locations", []))
+                out.append(f"- L{link['line']} {q['action']} {locations}")
         for pair in doc["semantic_checks"]:
             out.append(
                 f"- 语义待核 L{pair['line']} / L{pair['other_line']} · {pair['question']} · 共同词 {', '.join(pair['shared'])}"
