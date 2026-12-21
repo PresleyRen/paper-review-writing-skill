@@ -38,7 +38,7 @@ description: "Audit academic manuscript claims, numbers, figures, and citations 
 
 使用 Python 3.10 或更高版本，无第三方依赖。
 脚本只接收本地 UTF-8 的 .md、.txt、.tex、.csv、.tsv、.json 文件。
-默认拒绝覆盖已有输出；有意更新报告时才使用 --overwrite。
+默认拒绝覆盖已有输出。有意更新报告时才使用 --overwrite。不支持硬链接的磁盘会独占创建新文件并复制内容。请等命令成功退出后再读取报告，程序被强制终止后可能留下不完整文件。
 无论是否使用该选项，都拒绝把输出写到任一输入或其文件别名。
 
 TeX 转换稿中，`\ensuremath{-}2.4` 连同负号作为一个原文片段保留。`{[}9{]}` 作为 `citation_number` 定位，按出现次数保留，先查它是否真是引文，再核对渲染编号与书目。不要把数字直接拼成引用键。普通方括号也可能是置信区间，未自动作为引用处理。

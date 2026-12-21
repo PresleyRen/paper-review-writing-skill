@@ -2,12 +2,14 @@
 """Small standard-library tests for the extraction contract and source protection."""
 
 import csv
+import errno
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 import extract_audit_items as audit
@@ -122,11 +124,15 @@ class FileContractTests(unittest.TestCase):
         self.assertEqual(source.read_bytes(), original)
 
     def test_refuses_symlink_and_hardlink_input_aliases(self):
-        source = self.root / "source.tsv"
+        # Use the system temporary volume for the actual hardlink fixture.
+        local = tempfile.TemporaryDirectory()
+        self.addCleanup(local.cleanup)
+        root = Path(local.name)
+        source = root / "source.tsv"
         source.write_text("value\t18\n", encoding="utf-8")
         for kind in ("symlink", "hardlink"):
             with self.subTest(kind=kind):
-                alias = self.root / f"{kind}.tsv"
+                alias = root / f"{kind}.tsv"
                 if kind == "symlink":
                     alias.symlink_to(source)
                 else:
@@ -134,6 +140,44 @@ class FileContractTests(unittest.TestCase):
                 result = self.run_cli(source, "--output", alias, "--overwrite")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(source.read_text(encoding="utf-8"), "value\t18\n")
+
+    def test_no_link_volume_respects_exclusive_creation(self):
+        report = self.root / "new.tsv"
+        with mock.patch.object(os, "link", side_effect=OSError(errno.ENOTSUP, "unsupported")):
+            audit.write_tsv([], report, [])
+        self.assertTrue(report.read_text().startswith("source_path\t"))
+        report.unlink()
+
+        def competing_writer(src, dst):
+            dst.write_text("other writer")
+            raise OSError(errno.ENOTSUP, "unsupported")
+
+        with mock.patch.object(os, "link", side_effect=competing_writer):
+            with self.assertRaises(FileExistsError):
+                audit.write_tsv([], report, [])
+        self.assertEqual(report.read_text(), "other writer")
+
+    def test_interrupted_copy_removes_its_partial_output(self):
+        report = self.root / "partial.tsv"
+
+        def interrupted(source, dest):
+            dest.write(b"partial")
+            raise OSError(errno.ENOSPC, "disk full")
+
+        with mock.patch.object(os, "link", side_effect=OSError(errno.ENOTSUP, "unsupported")), \
+             mock.patch.object(audit.shutil, "copyfileobj", side_effect=interrupted):
+            with self.assertRaises(OSError) as error:
+                audit.write_tsv([], report, [])
+        self.assertEqual(error.exception.errno, errno.ENOSPC)
+        self.assertFalse(report.exists())
+        self.assertFalse(list(self.root.glob(".audit-candidates-*")))
+
+    def test_link_permission_errors_are_not_bypassed(self):
+        report = self.root / "protected.tsv"
+        with mock.patch.object(os, "link", side_effect=PermissionError(errno.EACCES, "denied")):
+            with self.assertRaises(PermissionError):
+                audit.write_tsv([], report, [])
+        self.assertFalse(report.exists())
 
     def test_existing_report_requires_explicit_overwrite(self):
         source = self.root / "paper.txt"

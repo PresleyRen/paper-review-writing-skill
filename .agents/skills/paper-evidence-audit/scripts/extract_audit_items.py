@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 from typing import Iterable
@@ -150,6 +152,29 @@ def validate_destination(output: Path, sources: list[Path], overwrite: bool) -> 
         raise ValueError(f"Output already exists; choose a new path or use --overwrite: {output}")
 
 
+def publish_new(temporary: Path, output: Path) -> None:
+    """Publish without replacing an existing output, including on volumes without links."""
+    try:
+        os.link(temporary, output)
+    except OSError as exc:
+        if exc.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise
+        # Some removable volumes lack hardlinks. Reserve the name exclusively.
+        # Readers on these volumes must wait for this command to finish.
+        with temporary.open("rb") as source:
+            fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                with os.fdopen(fd, "wb", closefd=False) as dest:
+                    shutil.copyfileobj(source, dest)
+            except BaseException:
+                # Some volumes change file IDs on last close. Compare while open.
+                if output.exists() and os.path.samestat(os.fstat(fd), output.lstat()):
+                    output.unlink()
+                raise
+            finally:
+                os.close(fd)
+
+
 def write_tsv(
     rows: list[dict], output: Path, sources: list[Path], overwrite: bool = False
 ) -> None:
@@ -169,8 +194,7 @@ def write_tsv(
         if overwrite:
             os.replace(temporary, output)
         else:
-            # Atomic no-clobber publication. The temporary file is on the same filesystem.
-            os.link(temporary, output)
+            publish_new(temporary, output)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
