@@ -149,6 +149,7 @@ def trace(statements, rows, report):
             blocked = "planned"
         elif text.rstrip().endswith(("?", "？")):
             blocked = "question"
+        weak_leads = []
         facts = []
         missing = []
         for i in s["value_indices"]:
@@ -166,6 +167,47 @@ def trace(statements, rows, report):
                 continue
             ref = r["links"][0]
             src = ref["source"]
+            if (
+                len(ref.get("same_record", [])) == 1
+                and not r.get("definition")
+                and not any(
+                    ref.get(k)
+                    for k in (
+                        "field_terms",
+                        "anchors",
+                        "version_matches",
+                        "adjacent",
+                        "explicit_selection",
+                        "linked_in_line",
+                        "statistical_scope",
+                        "row_key_match",
+                    )
+                )
+            ):
+                weak_leads.append(
+                    dict(
+                        value_index=i, source=src, pointer=ref["pointer"], reason="single_companion"
+                    )
+                )
+                missing.append(i)
+                continue
+            if r["status"] == "weak":
+                weak_leads.append(
+                    dict(value_index=i, source=src, pointer=ref["pointer"], reason="value_only")
+                )
+                missing.append(i)
+                continue
+            # A positional index is not a declared trial identity. Require manual review.
+            if (
+                re.search(r"\btrial\s+\d+\b", text, re.I)
+                and ref["pointer"].split("/")[-1].isdigit()
+                and not r.get("definition")
+            ):
+                weak_leads.append(
+                    dict(value_index=i, source=src, pointer=ref["pointer"], reason="index_scope")
+                )
+                missing.append(i)
+                continue
             facts.append(
                 dict(
                     value_index=i,
@@ -220,7 +262,7 @@ def trace(statements, rows, report):
             "partial"
             if missing and facts
             else "weak_only"
-            if facts and all(f["strength"] == "weak" for f in facts)
+            if weak_leads and not facts and len(weak_leads) == len(missing)
             else "located"
             if facts
             else "unresolved"
@@ -235,6 +277,7 @@ def trace(statements, rows, report):
             status=status,
             measurements=facts,
             pending_indices=missing,
+            weak_leads=weak_leads,
             table_context=table_refs,
         )
         total[status] += 1

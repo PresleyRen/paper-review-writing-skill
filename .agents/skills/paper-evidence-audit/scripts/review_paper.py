@@ -420,6 +420,10 @@ def show(result):
         )
         for statement in doc["statements"]:
             trace_info = statement["trace"]
+            for ref in trace_info["weak_leads"]:
+                out.append(
+                    f"- L{statement['line']} 低置信线索 {ref['source']}#{ref['pointer']} · {ref['reason']}，不计为主张证据"
+                )
             for ref in trace_info["table_context"]:
                 out.append(
                     f"- L{statement['line']} → 表 L{ref['line']} {ref['method']} {ref['metric']} → {ref['source']}#{ref['pointer']} · 仅定位"

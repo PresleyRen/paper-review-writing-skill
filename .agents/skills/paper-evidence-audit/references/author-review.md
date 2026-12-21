@@ -68,7 +68,7 @@ python3 scripts/acceptance_gate.py --root /project --ledger acceptance.json --pu
 
 运行 review_paper.py 后，先看 holds、semantic_checks 和 trace_summary，再查 statements[].trace。每句保留章节、起止行、原文和正文数字的下标。measurements 将下标连到文件、内容散列、字段路径、原值、倍率、单位及候选强度。pending_indices 标明未解决的数字。表格本身查 values，按行号、cell 和列头复核。含有方法和指标但未报数值时，table_context 仅提供可唯一定位的同名表格单元及对应字段。跨文档、代词、省略的基线和复合主张仍要回原文核实。
 
-- located 代表句中提取的数字均有单个候选，weak_only 只有弱线索，partial 有遗漏。都要另查同一版本、指标、样本、分母与统计单位。不得据此认定机制、显著性或因果。识别到的引用、排除说明、计划、问题和未填占位符不挂接为实测。
+- located 代表句中提取的数字均有单个候选，weak_only 只有未确认线索（weak_leads 保存纯数值相同、仅有另一个同记录数值吻合或试次索引未确认的线索，不计入 measurements），partial 有遗漏。都要另查同一版本、指标、样本、分母与统计单位。不得据此认定机制、显著性或因果。识别到的引用、排除说明、计划、问题和未填占位符不挂接为实测。
 - 中文表前百分比声明和并列变化量可以补充单位。顺序轴完整且可与整组路径逐项核对时，或同一方法标识由同行另外两个不同数值支持时，查看 resolution 和 alternatives。若版本、来源或次序冲突，保持待核。孤立的 0/1 弱匹配保留在 unqualified_binary，不当作证据。
 - semantic_checks 列出原句对、行号、共同词和核查问题。比较因果与相关、无显著差异与等效、子集与总体、增减方向、待测与已测、未提取与未报告。先查两句是否确实在讨论同一设置，尤其注意不同基线和否定。语言规则覆盖有限，仍须逐条检查核心无数字结论。
 

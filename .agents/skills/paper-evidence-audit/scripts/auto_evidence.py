@@ -83,6 +83,15 @@ def cells(line, sep):
     return [x.strip().rstrip("\\").strip() for x in re.split(r"(?<!\\)" + re.escape(sep), line)]
 
 
+# Mask reference destinations and non-measurement identifiers without shifting columns.
+NON_MEASURE = re.compile(
+    r"\]\([^)\n]+\)|https?://[^\s)]+|(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)"
+    r"|\b(?:trial|seed|fold|run|figure|fig\.?|table|section|version|appendix)\s*#?\s*\d+(?:\.\d+)*(?!\w)"
+    r"|(?:新批|批次|编号为|第)\s*\d+(?=\s*(?:[，。,；;。]|轮|次|批|个|$))",
+    re.I,
+)
+
+
 def occurrences(text, path, inherited=None):
     """Index cells without treating header digits as measurements."""
     headers, caption, title, table_id = [], "", "", ""
@@ -90,6 +99,7 @@ def occurrences(text, path, inherited=None):
         headers, caption, table_id = inherited
     previous = prior_sentences(text)
     meta = {}
+    non_measure = {}
     percent_tables = set()
     lines = text.splitlines()
     for i, line in enumerate(lines, 1):
@@ -129,6 +139,10 @@ def occurrences(text, path, inherited=None):
         if (i in meta and meta[i] is None) or line.lstrip().startswith(
             ("#", "%", r"\label", r"\bibitem")
         ):
+            continue
+        if i not in non_measure:
+            non_measure[i] = [m.span() for m in NON_MEASURE.finditer(line)]
+        if any(a <= col - 1 < b for a, b in non_measure[i]):
             continue
         value, unit = parse_token(raw, line[col - 1 + len(raw) :])
         if abs(value.adjusted()) > 90 or value.as_tuple().exponent < -15:

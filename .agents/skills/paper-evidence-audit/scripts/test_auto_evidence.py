@@ -423,9 +423,35 @@ Pine & 73.5 & 4.5 \\
     pair_table = "| Model | Accuracy |\n|---|---|\n| Pine | 90% |\n| Oak | 80% |\n\n"
     measured = {"Pine": {"accuracy": 0.9}, "Oak": {"accuracy": 0.8}}
 
+    def test_metadata_is_not_a_measurement(self):
+        p = "## Results\n[Source](https://example.org/45) Trial 4 ended at 14:59 and yielded 69 matches."
+        d = self.assess(p, dict(x=45, b=4, m=14, y=59, matches=69))["documents"][
+            "main.md"
+        ]
+        self.assertEqual([x["raw"] for x in d["values"]], ["69"])
+        self.assertEqual(d["values"][0]["column"], p.splitlines()[1].index("69") + 1)
+
+    def test_weak_or_indexed_leads_need_confirmation(self):
+        d = self.assess(
+            "## Results\nA total of 81 labels. Trial 3 produced 74 hits.",
+            dict(other=81, hits=[74, 75, 76, 77]),
+        )["documents"]["main.md"]
+        for item in d["statements"]:
+            self.assertFalse(item["trace"]["measurements"])
+            self.assertTrue(item["trace"]["weak_leads"])
+
+    def test_sibling_coincidence_is_not_a_claim_binding(self):
+        d = self.assess("## Results\nWe sampled 47 examples across 26 locations.",
+                        dict(unrelated=dict(calls=47, latency=26)))["documents"]["main.md"]
+        trace = d["statements"][0]["trace"]
+        self.assertEqual(trace["measurements"], [])
+        self.assertEqual(len(trace["weak_leads"]), 2)
+
     def test_unqualified_binary_is_not_a_source(self):
-        d = self.assess("## Results\nWe chose 0 as the lower bound.",dict(unrelated=0))["documents"]["main.md"]
-        self.assertEqual(d["values"][0]["status"],"unresolved")
+        d = self.assess(
+            "## Results\nWe chose 0 as the lower bound.", dict(unrelated=0)
+        )["documents"]["main.md"]
+        self.assertEqual(d["values"][0]["status"], "unresolved")
         self.assertFalse(d["statements"][0]["trace"]["measurements"])
 
     def test_explicit_table_note_and_scale(self):
