@@ -99,3 +99,24 @@ journal_examples 返回具体 DOI、已读章节、证据依据、适用范围�
     python3 scripts/blind_review.py compare --draft original.md --predictions ranked.txt --receipt sealed.json --pin SHA256 --reports first.txt --revision next.md --sheet judgments.json
 
 将第一条命令打印的摘要单独保管，在第二条命令替换 SHA256。封存只检测后续改动，不能证明读者未泄题。手工逐项判读 judgments.json，按原顺序提供 JSON 数组。每项含 rank（从 1 起）、reason、match（direct、partial 或 miss）、report（非 miss 时首轮评语原文片段，至少 10 个字符）、before（初稿原文片段，至少 8 个字符）、revision（changed、retained 或 unclear）、after（能核对时的修订稿原文片段，至少 8 个字符）。changed 需使用初稿中没有的新片段，retained 使用两版相同的局部原文，无法核实就写 unclear。程序核对片段存在和输入完整性，语义判断需人工复核。直接命中须同对象且同风险或同核查要求，同一审稿要求只计一次。部分重合另列。核对作者实际修改，不能仅凭回复计入。分母是预测条数，不能报告为审稿意见召回率、录用概率或独立同行评议。留出材料一旦用于修复即转作回归样本。
+
+### 表头、终点和分组计算
+
+完整表格核查从标题、邻近表注、列名及行名恢复口径。查看 unit_basis、panel_metric、resolution 和 alternatives。只有明确标示倍率且指标与列相容时才接受换算。表格载明不同倍率、分组或其他单位时，逐列核对原始数据。遇到正式终点和探索性字段同值，检查预先指定的终点、正确数、总数和比例是否来自同一批观测；没有足够依据就保留歧义。selected_configuration 需要完整同级记录相同和分析代码别名线索。核查所选参数、选择数据划分、运行版本和具体脚本，不能将选择后的副本计作独立重复。
+
+aggregate_script_hypothesis 表示静态识别的分组求和、均值或同一批记录的求和与长度关系。查看 scripts、inputs、status 和未读取警告。缺字段或失败的组不能当作零。按种子、任务和观测行求均值会有不同权重。对照研究方案检查筛选、重复、分母和不确定性，尤其避免把多个相关窗口当成独立实验。
+
+已有逐行明细和按组汇总的 JSON 时，助手自己定位文件，在本地复算。不要让作者抄写字段，也不要运行研究脚本。相对路径以 --root 为准。
+
+    python3 scripts/replay_groups.py --root study --rows results/observations.csv --summary results/summary.json --script analysis.py
+    python3 scripts/replay_groups.py --root study --rows results/outcomes.jsonl --summary results/totals.json --op sum
+
+汇总结构为组名到指标对象的映射。第一种模式仅解析单个直接的 frame.groupby("group").agg(score=("value","mean")) 形式，支持 sum、mean、数值列 count。第二种模式按协议给出 sum 或 mean，字段同名，按完整组名集合唯一确定分组列。CSV、TSV 或 JSONL 需包含已经按协议选好的明细，任一缺值、失败记录、缺组、重名或多种分组候选应先处理，不能靠改变筛选规则得到一致。检查行数、来源摘要和逐组结果。退出码 0 为所列数字均相符，1 为有数值差异，2 为无法安全复算。上游筛选、数据独立性和实际脚本版本仍需另核。
+
+### 双版本独立评分
+
+两组按前述 seal 分别封存，使用同一初稿和相同条数。每条意见独占一行，前缀可用 A1 加空格。检查文字中没有提示版本或身份的标记。在私有工作区运行以下命令生成匿名清单，密钥文件由主评保管，另存输出，不要将其发送给评分员。
+
+    python3 scripts/blind_review.py mask --draft original.md --predictions first.txt --receipt first.json --pin FIRST_SHA --second-predictions second.txt --second-receipt second.json --second-pin SECOND_SHA --key-file private-key.json
+
+独立评分员只收随机编号清单和两版原文、首轮报告。给每条意见标记 support（supported、unclear 或 false_alarm）和 category（editorial、technical 或 reporting）。未被审稿人提及不自动算误报，确认原稿已有反证才能判误报。评分封存后，主评按私有映射的 arm 和 rank 还原每组顺序，用 compare 核对。直接命中按具体风险去重，部分重合、修订和未被采纳的合理问题单列。保留问题重复度，报告审读者是否真的提供了互补意见。不能根据单次重合率推断期刊录用标准。

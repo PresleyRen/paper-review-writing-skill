@@ -37,6 +37,7 @@ from experiment_context import local_partition, profile, partitions, paired_labe
 from formula_recovery import recover
 from evidence_index import FieldIndex
 from lineage import connect, context_score, recompute, trace_alternatives
+from panel_context import METRIC as PANEL_METRIC, panel_scale, resolve_panel
 from table_context import narrow, separate_fraction
 from table_schema import TableSchema, column_names, key as schema_key
 
@@ -183,8 +184,16 @@ def occurrences(text, path, inherited=None):
             if (
                 unit == "number"
                 and idx
+                and not re.search(
+                    r"数量|样本|时间|成本|\b(?:count|n|latency|ms|seconds|size|bytes|cost)\b",
+                    header,
+                    re.I,
+                )
                 and (
-                    re.search(r"(?:×|\\times|\*)\s*100\b(?!\.\d)", caption)
+                    (
+                        not re.search(PANEL_METRIC, caption, re.I)
+                        and re.search(r"(?:×|\\times|\*)\s*100\b(?!\.\d)", caption)
+                    )
                     or re.search(r"(?:×|\\times|\*)\s*100\s*[$)}]*$", header)
                 )
             ):
@@ -208,7 +217,16 @@ def occurrences(text, path, inherited=None):
             ):
                 unit = "percent"
                 loc["unit_basis"] = "preceding_table_note"
+            section_metric = panel_scale(caption, header)
+            if idx and section_metric and unit == "number":
+                unit = "scaled100"
+                loc.update(unit_basis="named_metric_scale", panel_metric=section_metric)
             loc.update(
+                axis_text=" ".join(
+                    v
+                    for h, v in zip(heads[:idx], parts[:idx])
+                    if re.search(r"输出|编码|mapping|encoding|output", h, re.I)
+                )[:128],
                 cell_text=parts[idx][:120],
                 table=table,
                 row=parts[0],
@@ -795,6 +813,19 @@ def match(text, path, rows, sources, inherited=None, owner=None):
         if len(ranked) > 1 and loc.get("binding") == "unordered":
             # Co-occurring numbers cannot establish entity order.
             winners = [r for _, r in ranked]
+        if (
+            "table" in loc
+            and 1 < len(winners) <= 10
+            and not explicit
+            and not equal_role
+            and not discarded
+            and loc.get("binding") != "unordered"
+        ):
+            resolution = resolve_panel(loc, winners, sources[winners[0]["source"]])
+            if resolution:
+                winner, reason = resolution
+                loc.update(resolution=reason, alternatives=winners)
+                winners = [winner]
         status = (
             "unresolved"
             if not winners
@@ -900,6 +931,7 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
             if len(discovered) != 1:
                 for source in meta.values():
                     source.pop("axes", None)
+                    source.pop("panels", None)
                     source.pop("dimensions", None)
                     source.pop("calculations", None)
                 return dict(
@@ -933,6 +965,8 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
         meta["identity"] = versions(origin, meta)
     connect(sources)
     result["arithmetic"] = recompute(records, sources)
+    for src, checks in result["arithmetic"].items():
+        sources[src]["endpoint_checks"] = checks
     includes = table_fragments(root, papers)
     for name in dict.fromkeys([*papers, *includes]):
         if Path(name).suffix.lower() not in {".tex", ".md", ".txt"}:
@@ -960,6 +994,8 @@ def scan(root, papers=None, extra=(), allow_synthetic=False, workspace=None, cac
         result["manuscripts"][name] = doc
     for source in sources.values():
         source.pop("axes", None)
+        source.pop("endpoint_checks", None)
+        source.pop("panels", None)
         source.pop("dimensions", None)
         source.pop("calculations", None)
     return result

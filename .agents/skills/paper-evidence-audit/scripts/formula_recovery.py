@@ -1,6 +1,7 @@
 """Recover hypotheses from local Python result constructors without executing them."""
 
 import ast
+from aggregate_proof import Aggregates
 import json
 from collections import defaultdict
 from itertools import islice
@@ -93,8 +94,7 @@ def evaluate(expr, values):
     raise ValueError("unsupported expression or nonpositive denominator")
 
 
-def formulas(raw):
-    tree = ast.parse(raw.decode("utf-8-sig"))
+def formulas(tree):
     for node in ast.walk(tree):
         fields = record(node)
         aliases = defaultdict(list)
@@ -122,6 +122,7 @@ def formulas(raw):
 
 def recover(root, records, sources, issues):
     """Only use a result's own project. Competing scripts remain unresolved."""
+    aggregates = Aggregates()
     paths = set()
     allowed = {}
     for name in sources:
@@ -166,7 +167,9 @@ def recover(root, records, sources, issues):
             try:
                 raw = read(local(root, rel), 256 * 1024)
                 sha = digest(raw)
-                for target, expr, inputs, line, guard in formulas(raw):
+                tree = ast.parse(raw.decode("utf-8-sig"))
+                aggregates.read(tree, record, path.relative_to(root), sha)
+                for target, expr, inputs, line, guard in formulas(tree):
                     if len(index[target]) < 64:
                         index[target][json.dumps(expr), tuple(inputs), guard].add((rel, line, sha))
                     else:
@@ -177,6 +180,7 @@ def recover(root, records, sources, issues):
     for src, ptr, _, _ in records:
         fields[src].add(ptr)
     for src, names in fields.items():
+        aggregates.bind(src, sources[src], allowed[src], names, issues)
         plans = sources[src].setdefault("calculations", [])
         fixed = {p["target"]: p for p in plans}
         for ptr in sorted(names):

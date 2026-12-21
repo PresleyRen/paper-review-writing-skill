@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 
 from claim_links import fields, leaves, unique
+from panel_context import panel_rows
 from experiment_context import dimensions
 from lineage import metadata, plans
 from table_schema import declarations, merge_protocol
@@ -585,6 +586,7 @@ def parsed(raw, rel, allow_synthetic):
                 k: v for k, v in data.items() if RUNTIME.search(k) and isinstance(v, (int, Decimal))
             }
         data = eligible_tree(data, allow_synthetic)
+        meta["panels"] = panel_rows(data)
         meta["axes"] = dimensions(data)
         meta["calculations"] = plans(data)
         # Large arrays can exhaust the field budget before the run summary.
@@ -703,6 +705,7 @@ def discover(root, allow_synthetic=False, *, papers=(), cache=None):
                     "calculations",
                     "lineage",
                     "axes",
+                    "panels",
                 ):
                     if k in declared:
                         meta[k] = declared.pop(k)

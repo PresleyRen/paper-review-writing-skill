@@ -516,6 +516,103 @@ Pine & 73.5 & 4.5 \\
         with self.assertRaises(ValueError):
             score(prediction)
 
+    def test_table_scope_and_named_mean(self):
+        self.put("main.md", "# Results (Macro-F1乘100)\n\n"
+                 "| Method | Mean | Time (ms) |\n|---|---|---|\n| Oak | 71.00 | 12 |\n"
+                 "\n# Cost\n| Method | Mean |\n|---|---|\n| Oak | 12 |\n")
+        self.put("train.py", "out=dict(folds=r,macro_f1=float(np.mean([x['f'] for x in r])))")
+        self.put("metrics.json", dict(Oak=dict(folds=[dict(f=.7),dict(f=.72)],macro_f1=.71,accuracy=.71),time_ms=12))
+        r,t,u=self.doc()["links"]
+        self.assertEqual((r["unit"],r["links"][0]["pointer"]),("scaled100","/Oak/macro_f1"))
+        self.assertEqual([t["unit"],u["unit"]],["number","number"])
+        self.assertEqual(r["resolution"],"named_aggregate")
+
+    def test_scale_skips_disjoint_metric(self):
+        self.put("main.md","# Results (Recall ×100)\n|Policy|Mean|Precision|Bytes|\n|---|---|---|---|\n|Pine|91|0.8|61|")
+        self.put("metrics.json",dict(recall=.91,precision=.8,bytes=61))
+        self.assertEqual([r["unit"] for r in self.doc()["links"]],["scaled100","number","number"])
+
+    def test_complete_panel_with_failed_or_filtered_rows(self):
+        self.put("main.md","The cost was 0.4.")
+        self.put("run.py","a=dict(rows=points, cost=np.mean([t['v'] for t in points]))")
+        self.put("metrics.json",dict(rows=[dict(v=.4),dict(v=.5,status="failed")],cost=.4))
+        def checks():
+            return scan(self.root)["arithmetic"].get("p1:metrics.json",{})
+        self.assertEqual(checks()["/cost"]["status"],"unavailable")
+        self.put("metrics.json",dict(rows=[dict(v=.4),dict(v=.5)],cost=.4))
+        self.assertEqual(checks()["/cost"]["status"],"disagrees")
+        self.put("run.py","a=dict(rows=points, cost=np.mean([t['v'] for t in points if t['ok']]))")
+        self.assertNotIn("/cost",checks())
+
+    def test_mean_count_and_exploratory(self):
+        self.put("main.md","| Policy | Correct/20 |\n|---|---|\n| Fir | 17 |")
+        self.put("metrics.json",dict(Fir=dict(correct=17,n=20,accuracy=.85,exploratory_correct=17)))
+        self.put("agg.py","x=dict(n=len(r),correct=sum(a['y'] for a in r),accuracy=np.mean([a['y'] for a in r]))")
+        r,=self.doc()["links"]
+        self.assertEqual(r["resolution"],"count_and_accuracy")
+        self.assertEqual(r["links"][0]["pointer"],"/Fir/correct")
+        self.put("main.md","| Policy | Correct/21 |\n|---|---|\n| Fir | 17 |")
+        r,=self.doc()["links"]
+        self.assertNotEqual(r["status"],"candidate")
+
+    def test_boolean_sum_is_not_an_indexed_value(self):
+        self.put("main.md","There were 2 successes.")
+        self.put("count.py","q=dict(groups=g, passed=sum(i['ok'] for i in g))")
+        self.put("metrics.json",dict(groups=[dict(ok=True),dict(ok=True),dict(ok=False)],passed=2))
+        doc=scan(self.root)
+        self.assertEqual(doc["arithmetic"]["p1:metrics.json"]["/passed"]["status"],"agrees")
+        self.assertEqual(doc["fields"],1)
+
+    def test_selection_requires_alias_and_complete_equality(self):
+        self.put("main.md","| Task | Oak recall |\n|---|---|\n| W | 72% |")
+        values={"Oak-selected-cal":dict(recall=.72,n=25),"Oak-k4":dict(recall=.72,n=25)}
+        self.put("metrics.json",dict(methods=values))
+        def choices():
+            return scan(self.root)["sources"]["p1:metrics.json"].get("selection",{})
+        self.assertFalse(choices())
+        self.put("measure.py","scores['Oak-selected-cal']=scores[f'Oak-k{best}']")
+        self.assertEqual(choices()["/methods/Oak-selected-cal"]["pointer"],"/methods/Oak-k4")
+        values["Oak-k4"]["n"]=15
+        self.put("metrics.json",dict(methods=values))
+        self.assertFalse(choices())
+
+    def test_masked_predictions_and_pin(self):
+        from blind_review import masked,seal
+        arms=[]
+        for i in range(2):
+            path=self.root / str(i)
+            prediction=f"A1 Issue {i} for validation"
+            pin=seal("One draft",prediction,1,path)
+            arms.append((path.read_text(),pin,prediction))
+        packet,key=masked("One draft",arms)
+        self.assertEqual(len(packet),2)
+        for i,v in packet.items():
+            self.assertEqual(v,f"Issue {key[i]['arm']} for validation")
+        with self.assertRaises(ValueError):
+            masked("Other draft",arms)
+
+    def test_grouped_replay_and_group_ambiguity(self):
+        from replay_groups import replay
+        self.put("raw.csv","group,x\nfir,2\nash,1\nfir,4\n")
+        self.put("summary.json",dict(fir=dict(avg=3),ash=dict(avg=1)))
+        self.put("study.py","z=df.groupby('group').agg(avg=('x','mean'))")
+        result=replay(self.root,"raw.csv","summary.json","study.py")
+        self.assertEqual([r["status"] for r in result["checks"]],["agrees","agrees"])
+        self.put("study.py","z=df.dropna().groupby('group').agg(avg=('x','mean'))")
+        with self.assertRaises(ValueError):
+            replay(self.root,"raw.csv","summary.json","study.py")
+        self.put("summary.json",dict(fir=dict(x=6),ash=dict(x=2)))
+        self.put("raw.jsonl",'\n'.join(json.dumps(dict(group=k,x=v)) for k,v in
+                                       [("fir",2),("ash",1),("fir",4)]))
+        result=replay(self.root,"raw.jsonl","summary.json",op="sum")
+        self.assertEqual([r["status"] for r in result["checks"]],["agrees","disagrees"])
+        self.put("raw.csv","group,copy,x\nfir,fir,6\nash,ash,2\n")
+        with self.assertRaises(ValueError):
+            replay(self.root,"raw.csv","summary.json",op="sum")
+        self.put("raw.csv","group,x\nfir,6\nash,\n")
+        with self.assertRaises(ValueError):
+            replay(self.root,"raw.csv","summary.json",op="sum")
+
     def assess(self, text, obj, venue=None):
         from review_paper import assess
 

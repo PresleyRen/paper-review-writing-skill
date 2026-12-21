@@ -235,7 +235,17 @@ def recompute(records, sources):
                         raise ValueError("invalid or conflicting declarations")
                     if plan["op"] == "ambiguous_script":
                         raise ValueError("conflicting script formulas")
-                    if plan["op"] == "expression" and plan["basis"] == "script_hypothesis":
+                    if plan["basis"] == "aggregate_script_hypothesis":
+                        # Boolean observations belong only to this calculation, never
+                        # the general numeric search index.
+                        if "boolean_inputs" in plan:
+                            values = [Decimal(v) for v in plan["boolean_inputs"]]
+                        else:
+                            values = [fields[p] for p in operands]
+                        if plan["op"] == "ratio":
+                            row["input_values"] = list(map(str, values))
+                        value = arithmetic(plan["op"], values)
+                    elif plan["op"] == "expression" and plan["basis"] == "script_hypothesis":
                         from formula_recovery import evaluate
 
                         value = evaluate(
