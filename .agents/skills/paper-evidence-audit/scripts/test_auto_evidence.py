@@ -440,6 +440,21 @@ Pine & 73.5 & 4.5 \\
             self.assertFalse(item["trace"]["measurements"])
             self.assertTrue(item["trace"]["weak_leads"])
 
+    def test_equal_fraction_requires_two_fields(self):
+        for sep in ("/", "／"):
+            self.put("main.md", f"## Results\nThe rate was 11{sep}11.")
+            self.put("metrics.json", dict(hits=11, total=11))
+            a, b = self.doc()["links"]
+            self.assertEqual(
+                [x["links"][0]["pointer"] for x in (a, b)], ["/hits", "/total"]
+            )
+            self.put("metrics.json", dict(hits=11))
+            self.assertFalse(any(x["links"] for x in self.doc()["links"]))
+            self.put("metrics.json", dict(passed_cases=11, cases=11, other=11))
+            self.assertEqual(self.doc()["links"][1]["links"][0]["pointer"], "/cases")
+            self.put("metrics.json", dict(hits=11, total=11, n=11))
+            self.assertFalse(any(x["links"] for x in self.doc()["links"]))
+
     def test_sibling_coincidence_is_not_a_claim_binding(self):
         d = self.assess("## Results\nWe sampled 47 examples across 26 locations.",
                         dict(unrelated=dict(calls=47, latency=26)))["documents"]["main.md"]

@@ -35,7 +35,7 @@ from evidence_context import (
 )
 from evidence_index import FieldIndex
 from lineage import connect, context_score, recompute, trace_alternatives
-from table_context import narrow
+from table_context import narrow, separate_fraction
 from table_schema import TableSchema, column_names, key as schema_key
 
 SYNONYMS = {
@@ -401,6 +401,18 @@ def match(text, path, rows, sources, inherited=None, owner=None):
             for n in re.findall(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+|\d{2,})(?![\w.])", context)
         }
         fraction_den, role = rate_role(loc.get("cell_text", context), unit, loc["raw"])
+        equal_role = None
+        if unit == "number" and loc["raw"].replace(",", "").isdigit():
+            for pair in re.finditer(
+                r"(?<![\d.,/])(\d+(?:,\d{3})*)\s*[/／]\s*(\d+(?:,\d{3})*)(?![\d/]|[.]\d)",
+                lines[loc["line"] - 1],
+            ):
+                if pair[1] == pair[2] and loc["column"] - 1 in (pair.start(1), pair.start(2)):
+                    equal_role = (
+                        "numerator" if loc["column"] - 1 == pair.start(1) else "denominator"
+                    )
+                    loc["fraction_role"] = equal_role
+                    break
         hint = (
             subject_hint(lines[loc["line"] - 1], loc["raw"], loc["column"] - 1)
             if "table" not in loc
@@ -681,6 +693,14 @@ def match(text, path, rows, sources, inherited=None, owner=None):
         trace_alternatives(ranked, sources)
         top = max((s for s, _ in ranked), default=(0, 0, 0))
         winners = [r for s, r in ranked if s == top]
+        if equal_role:
+            pair = separate_fraction(ranked, equal_role) if val and totals[key] <= 512 else []
+            winners = [r for _, r in pair]
+            if winners:
+                loc["resolution"] = "paired_fraction_roles"
+                winners[0]["rate_role"] = equal_role
+            else:
+                loc["fraction_pending"] = True
         if len(winners) == 1 and len(ranked) > 1:
             winner = winners[0]
             alternatives = [
@@ -711,6 +731,8 @@ def match(text, path, rows, sources, inherited=None, owner=None):
             if not winners
             else ("ambiguous" if len(winners) > 1 else "candidate" if any(top) else "weak")
         )
+        if winners and equal_role and len(winners) == 1:
+            status = "candidate"
         if status == "weak" and abs(val) in (0, 1):
             # An unqualified 0/1 is common in flags, bounds and protocol settings.
             loc["unqualified_binary"] = winners

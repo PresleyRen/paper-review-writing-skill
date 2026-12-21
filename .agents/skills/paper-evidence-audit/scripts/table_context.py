@@ -90,3 +90,40 @@ def narrow(rows):
                     alternatives=links,
                 )
     return rows
+
+
+def separate_fraction(ranked, role):
+    """Require complementary field names within one record for equal counts."""
+    from evidence_context import role_match
+
+    pairs = []
+    fields = defaultdict(dict)
+    for entry in ranked:
+        link = entry[1]
+        parent, _, name = link["pointer"].rpartition("/")
+        if link["scale"] == 1:
+            fields[link["source"], parent][name.lower()] = entry
+    for group in fields.values():
+        for name, entry in group.items():
+            totals = []
+            if role_match("numerator", name):
+                totals = [v for k, v in group.items() if role_match("denominator", k)]
+            elif re.match(r"^(?:positive|improved|successful|passed|correct|covered)_", name):
+                noun = name.rsplit("_", 1)[-1]
+                if noun in {
+                    "cases",
+                    "tasks",
+                    "conditions",
+                    "items",
+                    "examples",
+                    "trials",
+                    "queries",
+                    "samples",
+                    "runs",
+                    "datasets",
+                }:
+                    totals = [group[k] for k in (noun, "total_" + noun) if k in group]
+            pairs.extend((entry, total) for total in totals)
+    if len(pairs) != 1:
+        return []
+    return [pairs[0][0 if role == "numerator" else 1]]

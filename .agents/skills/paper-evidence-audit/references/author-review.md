@@ -79,3 +79,5 @@ python3 scripts/review_paper.py --root /project --paper main.md --venue "Empiric
 ~~~
 
 journal_examples 返回具体 DOI、已读章节、证据依据、适用范围、稿内词语位置与未匹配线索。缺词不等于缺实验。首次使用或更新时复查出版页、更正与撤稿。默认库仅含一刊的示例。其他刊按[同刊检索流程](../../paper-draft/references/target-journal-papers.md)取材，用 --examples 指向同结构的本地 JSON 数组（替换默认库）。缺少可读原文时保留空结果，不借其他刊填充。保持文种一致，未指定时只给待核候选。
+
+分子等于分母时，必须核对原文顺序和同一记录内的互补字段，如完成数与总任务数。paired_fraction_roles 只在可用字段中找到唯一一对时提供候选。无法区分或分母为零时查看 fraction_pending，不能把同一字段复用为两项证据。
