@@ -45,6 +45,8 @@ For drafting and literature positioning, pass any new or materially changed cite
 
 ## Coordinate independent roles
 
+For complete manuscripts and substantive revisions, read [parallel writing and review workflows](references/parallel-writing-review.md) before drafting or review. Follow the manuscript-specific writing route, concurrent local checks, evidence-preserving candidate comparison, versioned rechecks and final whole-manuscript review. For narrowly scoped work, apply only the relevant parts.
+
 When tools support delegation and the task benefits from it:
 
 - Give a skeptical reviewer the manuscript, research question, relevant methods and evidence.

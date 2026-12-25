@@ -12,6 +12,8 @@
 
 ![论文写作时各阶段、触发条件和调用的技能](.agents/skills/paper-harness/assets/paper-writing-workflow.svg)
 
+[写作与检查双流程（并行协作）](.agents/skills/paper-harness/references/parallel-writing-review.md)：按研究类型规划与写作，边写边独立审读，逐段候选评分，最后同版本全文复核。
+
 ## 文档入口
 
 | 文档 | 什么时候读 |
