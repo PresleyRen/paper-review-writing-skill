@@ -58,6 +58,8 @@ that the proposed method itself fails.
 
 ## Test the argument
 
+**Review the function, not the mere presence, of caveats (mandatory in every scoped manuscript review).** Identify sentences whose sole role is preemptive defense and whose removal would leave the argument, evidence, experiment/proof progression, necessary scope, and conclusions unchanged. Mark exact locations and justify deletion or direct rewriting. Distinguish empty defense from genuine rebuttal evidence, limitations, assumptions, negative findings, and validity risks; never recommend concealing such content. If only reviewing, report findings without rewriting.
+
 Ask the questions that could change the reader's interpretation:
 
 - Does the evidence answer the paper's actual question?

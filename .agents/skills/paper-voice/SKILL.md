@@ -49,6 +49,8 @@ Do not ban may, only, not, although, suggests or similar words. Determine whethe
 
 ## Perform one proportional check
 
+**Deletion counterfactual (after writing; mandatory in scope).** For each potentially defensive sentence, compare the paragraph with and without it, then check dependencies across sections. Delete only when the same core scientific meaning, evidence, inferential/experimental progression, necessary qualifiers, negative findings, and reproducibility survive. If any change, retain or minimally rewrite the substantive content. Record the location, deletion rationale, and dependency check for substantive revisions; never remove a real limitation simply to evade criticism.
+
 Compare the revision with the original for changed facts, numbers, signs, conditions, causal verbs, certainty, citations and technical terms.
 For multiple comparisons, pair each result with its own baseline, direction, uncertainty and analysis timing (prespecified or post hoc). Read written counts as well as digits. When already using ClearWeave, reuse its literal and risk findings here and check unresolved relationships once. If a project glossary fixes comparator or method names, reuse those exact names with ClearWeave's optional `compare --protect-file` (one literal per line). Verify whether each result concerns the whole system or an individual component, even when the names still appear elsewhere.
 For risky multi-sentence edits with both versions available, use the installed paper-evidence-audit relationship check in revision-only mode when helpful. Supply known method names and inspect flagged source and revised sentences together. Keep the check local and reuse any existing results.

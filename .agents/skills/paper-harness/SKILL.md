@@ -10,6 +10,8 @@ Use only the stages needed for the user's task.
 
 ## Read the project context
 
+For every manuscript writing, post-draft validation, substantive review or revision within the requested scope, apply the argument-progression and deletion-counterfactual test: omit purely preventive defensive sentences with no substantive function, but preserve the exact core conclusions, evidence, experimental/proof progression, limitations, negative results, and reproducibility. Route the test to paper-draft, paper-voice/paper-revision, and paper-redteam or Paper Review Atlas as applicable; reviewers must check the function and dependencies, not ban words.
+
 Read applicable AGENTS.md instructions, the task and current manuscript or notes.
 If present, read research/PROJECT.json and research/state.json.
 For project setup or a full cycle, read the project RESEARCH_HARNESS.md; use references/workflow-contract.md when no project manual exists.

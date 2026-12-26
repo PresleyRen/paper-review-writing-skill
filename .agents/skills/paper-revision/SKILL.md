@@ -107,6 +107,8 @@ Make changes only within the requested scope and preserve unrelated work.
 
 ## Verify the changed claim and its dependencies
 
+**Deletion counterfactual (after writing; mandatory in scope).** For each potentially defensive sentence, compare the paragraph with and without it, then check dependencies across sections. Delete only when the same core scientific meaning, evidence, inferential/experimental progression, necessary qualifiers, negative findings, and reproducibility survive. If any change, retain or minimally rewrite the substantive content. Record the location, deletion rationale, and dependency check for substantive revisions; never remove a real limitation simply to evade criticism.
+
 Check the actual resulting artifact, not a plan to change it.
 Compare affected numbers and statements with the identified source.
 Recheck dependent summaries after changing a result or metric.
