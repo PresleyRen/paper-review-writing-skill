@@ -14,7 +14,7 @@ description: "Audit academic manuscript claims, numbers, figures, and citations 
 2. 读取项目已有的 ACADEMIC_WRITING.md（如果存在），并遵守适用的项目指令。缺少该文件不阻塞本技能独立运行。
 3. 列出实际可用的记录：实验原始输出、分析脚本、配置、表格源文件、图源和文献原文。区分已读取、仅提供摘要、不可访问。
 4. 读取 references/audit_protocol.md，按与当前任务有关的部分执行。不要因本技能存在而重新审查每次语言润色。
-5. 涉及新增或变更引文、引用核查、投稿前审查时，必须读取并执行 [Citation verification](references/citation-verification.md) 的相应模式：先准入、再复核。核查每个引文的身份、字段、发表状态和具体论点支持；仅有 DOI 或题录不得视为支持。独立核查按宿主实际能力执行。
+5. 涉及新增或变更引文、引用核查、投稿前审查时，必须读取并执行 [Citation verification](references/citation-verification.md) 的相应模式：先准入、再复核。核查每个引文的身份、字段、发表状态和具体论点支持；每篇被引论文必须获取完整原文并核到对应内容；仅有 DOI、题录、摘要或局部摘录不得通过。无法取得全文或内容不对应时，按协议更换为实际支持同一论断的可得全文来源，找不到则标记未通过。独立核查按宿主实际能力执行。
 
 ## 作者问“结论成立吗”或“可以投稿吗”
 
